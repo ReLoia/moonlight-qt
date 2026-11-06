@@ -19,6 +19,8 @@ Item {
     property int selectedIndex: 0
     property int tileCount: hostRepeater.count + 1
     property Item focusTarget: hostRepeater.count > 0 ? hostFlick : emptyAddButton
+    // Allows the controller sidebar to be reached by navigating left from here
+    property bool sidebarEligible: true
 
     id: pcRoot
     focus: true
@@ -30,6 +32,34 @@ Item {
         // Center without animation on first show
         centerOn(selectedIndex, false)
         focusHosts()
+
+        // Powering off/restarting can fail (no permission, no polkit agent,
+        // missing tools). The backend reports what it tried so the user gets
+        // told instead of a button that silently does nothing.
+        SystemProperties.powerActionFailed.connect(showPowerActionFailed)
+    }
+
+    // Whether the last confirmed power action was a restart, used to word
+    // the failure message correctly.
+    property bool lastPowerActionWasReboot: false
+
+    function showPowerActionFailed(detail)
+    {
+        errorDialog.text = (lastPowerActionWasReboot ?
+                                qsTr("Unable to restart this PC.") :
+                                qsTr("Unable to turn off this PC.")) +
+                (detail ? "\n\n" + detail : "")
+        errorDialog.helpText = ""
+        // The failure is reported while the confirmation dialog is likely
+        // still closing, and a dialog cannot reliably open on top of a
+        // closing one, so show it on the next few event loop iterations.
+        powerErrorTimer.restart()
+    }
+
+    Timer {
+        id: powerErrorTimer
+        interval: 300
+        onTriggered: errorDialog.open()
     }
 
     // Note: Any initialization done here that is critical for streaming must
@@ -264,9 +294,32 @@ Item {
                     centerOn(selectedIndex, true)
                 }
 
-                Keys.onLeftPressed: moveSelection(-1)
+                Keys.onLeftPressed: {
+                    if (selectedIndex === 0 && controllerPanel.canOpen) {
+                        controllerPanel.focusPanel()
+                    }
+                    else {
+                        moveSelection(-1)
+                    }
+                }
                 Keys.onRightPressed: moveSelection(1)
                 Keys.onDownPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
+                Keys.onTabPressed: {
+                    if (controllerPanel.canOpen) {
+                        controllerPanel.focusPanel()
+                    }
+                    else {
+                        event.accepted = false
+                    }
+                }
+                Keys.onBacktabPressed: {
+                    if (controllerPanel.canOpen) {
+                        controllerPanel.focusPanel()
+                    }
+                    else {
+                        event.accepted = false
+                    }
+                }
                 Keys.onReturnPressed: activateSelected()
                 Keys.onEnterPressed: activateSelected()
                 Keys.onMenuPressed: openSelectedMenu()
@@ -651,8 +704,16 @@ Item {
                             ToolTip.text: qsTr("Add PC manually")
                             onClicked: addPcDialog.open()
                             Keys.onTabPressed: powerButton.forceActiveFocus(Qt.TabFocus)
-                            Keys.onBacktabPressed: settingsButton.forceActiveFocus(Qt.BacktabFocus)
-                            Keys.onDownPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
+                            Keys.onBacktabPressed: bluetoothButton.forceActiveFocus(Qt.BacktabFocus)
+                            Keys.onDownPressed: powerButton.forceActiveFocus(Qt.TabFocus)
+                            Keys.onLeftPressed: {
+                                if (controllerPanel.canOpen) {
+                                    controllerPanel.focusPanel()
+                                }
+                                else {
+                                    event.accepted = false
+                                }
+                            }
                             Keys.onReturnPressed: clicked()
                             Keys.onEnterPressed: clicked()
                         }
@@ -713,13 +774,53 @@ Item {
 
                 onClicked: powerConfirmDialog.open()
 
-                Keys.onTabPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
+                Keys.onTabPressed: restartButton.forceActiveFocus(Qt.TabFocus)
                 Keys.onBacktabPressed: settingsButton.forceActiveFocus(Qt.BacktabFocus)
                 Keys.onUpPressed: {
                     if (hostFlick.visible) {
                         hostFlick.forceActiveFocus(Qt.TabFocus)
                     }
                 }
+                Keys.onRightPressed: restartButton.forceActiveFocus(Qt.TabFocus)
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
+
+            ToolButton {
+                id: restartButton
+                width: 56
+                height: 56
+                focusPolicy: Qt.StrongFocus
+                hoverEnabled: true
+
+                icon.source: "qrc:/res/restart.svg"
+                icon.width: 32
+                icon.height: 32
+
+                background: Rectangle {
+                    implicitWidth: 56
+                    implicitHeight: 56
+                    radius: 28
+                    color: restartButton.hovered || restartButton.activeFocus ? "#b8860b" : "#5c4a1a"
+                    border.color: restartButton.activeFocus ? "#ffd700" : "transparent"
+                    border.width: 2
+                }
+
+                ToolTip.delay: 1000
+                ToolTip.timeout: 3000
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Restart this PC")
+
+                onClicked: restartConfirmDialog.open()
+
+                Keys.onTabPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
+                Keys.onBacktabPressed: powerButton.forceActiveFocus(Qt.BacktabFocus)
+                Keys.onUpPressed: {
+                    if (hostFlick.visible) {
+                        hostFlick.forceActiveFocus(Qt.TabFocus)
+                    }
+                }
+                Keys.onLeftPressed: powerButton.forceActiveFocus(Qt.TabFocus)
                 Keys.onRightPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()
@@ -759,15 +860,58 @@ Item {
 
                 Shortcut {
                     id: newPcShortcut
-                    sequence: StandardKey.New
+                    sequences: [StandardKey.New]
                     onActivated: addPcDialog.open()
                 }
 
                 onClicked: openSettings()
 
+                Keys.onTabPressed: bluetoothButton.forceActiveFocus(Qt.TabFocus)
+                Keys.onBacktabPressed: restartButton.forceActiveFocus(Qt.BacktabFocus)
+                Keys.onLeftPressed: restartButton.forceActiveFocus(Qt.TabFocus)
+                Keys.onRightPressed: bluetoothButton.forceActiveFocus(Qt.TabFocus)
+                Keys.onUpPressed: {
+                    if (hostFlick.visible) {
+                        hostFlick.forceActiveFocus(Qt.TabFocus)
+                    }
+                }
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
+
+            ToolButton {
+                id: bluetoothButton
+                width: 56
+                height: 56
+                focusPolicy: Qt.StrongFocus
+                hoverEnabled: true
+
+                icon.source: "qrc:/res/bluetooth.svg"
+                icon.width: 30
+                icon.height: 30
+
+                background: Rectangle {
+                    implicitWidth: 56
+                    implicitHeight: 56
+                    radius: 28
+                    color: bluetoothButton.hovered || bluetoothButton.activeFocus ? "#2b5a86" : "#1f3b57"
+                    border.color: bluetoothButton.activeFocus ? "#7fb8ff" : "transparent"
+                    border.width: 2
+                }
+
+                ToolTip.delay: 1000
+                ToolTip.timeout: 3000
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Bluetooth devices")
+
+                // Shared with the controller sidebar so both entry points
+                // work on the same device list
+                onClicked: bluetoothDialog.open()
+
                 Keys.onTabPressed: powerButton.forceActiveFocus(Qt.TabFocus)
-                Keys.onBacktabPressed: powerButton.forceActiveFocus(Qt.BacktabFocus)
-                Keys.onLeftPressed: powerButton.forceActiveFocus(Qt.TabFocus)
+                Keys.onBacktabPressed: settingsButton.forceActiveFocus(Qt.BacktabFocus)
+                Keys.onLeftPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
+                Keys.onRightPressed: powerButton.forceActiveFocus(Qt.TabFocus)
                 Keys.onUpPressed: {
                     if (hostFlick.visible) {
                         hostFlick.forceActiveFocus(Qt.TabFocus)
@@ -785,7 +929,19 @@ Item {
         standardButtons: Dialog.Yes | Dialog.No
 
         onAccepted: {
+            lastPowerActionWasReboot = false
             SystemProperties.powerOff()
+        }
+    }
+
+    NavigableMessageDialog {
+        id: restartConfirmDialog
+        text: qsTr("Are you sure you want to restart this PC?")
+        standardButtons: Dialog.Yes | Dialog.No
+
+        onAccepted: {
+            lastPowerActionWasReboot = true
+            SystemProperties.reboot()
         }
     }
 

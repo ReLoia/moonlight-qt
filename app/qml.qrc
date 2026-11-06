@@ -19,5 +19,7 @@
         <file>gui/NavigableDialog.qml</file>
         <file>gui/CenteredGridView.qml</file>
         <file>gui/CliPair.qml</file>
+        <file>gui/ControllerPanel.qml</file>
+        <file>gui/BluetoothDialog.qml</file>
     </qresource>
 </RCC>

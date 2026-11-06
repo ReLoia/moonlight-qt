@@ -52,6 +52,12 @@
 #define SER_KEEPAWAKE "keepawake"
 #define SER_LANGUAGE "language"
 #define SER_RENDERER "renderer"
+#define SER_GAMEPADPLAYERORDER "gamepadplayerorder"
+#define SER_GAMEPADPLAYERORDERNAMES "gamepadplayerordernames"
+#define SER_GAMEPADPLAYERORDERTYPES "gamepadplayerordertypes"
+#define SER_GAMEPADDISCONNECTED "gamepaddisconnected"
+#define SER_GAMESLOTBINDINGS "gameslotbindings"
+#define SER_GAMEPADLOGOOFFSET "gamepadlogooffset"
 
 #define CURRENT_DEFAULT_VER 2
 
@@ -171,6 +177,12 @@ void StreamingPreferences::reload()
                                                                                                                  : UIDisplayMode::UI_MAXIMIZED)).toInt());
     language = static_cast<Language>(settings.value(SER_LANGUAGE,
                                                     static_cast<int>(Language::LANG_AUTO)).toInt());
+    gamepadPlayerOrder = settings.value(SER_GAMEPADPLAYERORDER).toStringList();
+    gamepadPlayerOrderNames = settings.value(SER_GAMEPADPLAYERORDERNAMES).toStringList();
+    gamepadPlayerOrderTypes = settings.value(SER_GAMEPADPLAYERORDERTYPES).toStringList();
+    gamepadDisconnected = settings.value(SER_GAMEPADDISCONNECTED).toStringList();
+    gamepadSlotBindings = settings.value(SER_GAMESLOTBINDINGS).toStringList();
+    gamepadLogoOffset = settings.value(SER_GAMEPADLOGOOFFSET, 0).toInt();
 
 
     // Perform default settings updates as required based on last default version
@@ -362,6 +374,12 @@ void StreamingPreferences::save()
     settings.setValue(SER_SWAPFACEBUTTONS, swapFaceButtons);
     settings.setValue(SER_CAPTURESYSKEYS, captureSysKeysMode);
     settings.setValue(SER_KEEPAWAKE, keepAwake);
+    settings.setValue(SER_GAMEPADPLAYERORDER, gamepadPlayerOrder);
+    settings.setValue(SER_GAMEPADPLAYERORDERNAMES, gamepadPlayerOrderNames);
+    settings.setValue(SER_GAMEPADPLAYERORDERTYPES, gamepadPlayerOrderTypes);
+    settings.setValue(SER_GAMEPADDISCONNECTED, gamepadDisconnected);
+    settings.setValue(SER_GAMESLOTBINDINGS, gamepadSlotBindings);
+    settings.setValue(SER_GAMEPADLOGOOFFSET, gamepadLogoOffset);
 }
 
 int StreamingPreferences::getDefaultBitrate(int width, int height, int fps, bool yuv444)

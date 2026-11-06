@@ -538,6 +538,16 @@ public:
                     renderRect.x = 0;
                     renderRect.y = m_LastDrawableHeight - overlayTexture.height;
                 }
+                else if (i == Overlay::OverlayCursorUI) {
+                    // Top right (10 px margin from the screen edges)
+                    renderRect.x = m_LastDrawableWidth - overlayTexture.width - 10;
+                    renderRect.y = m_LastDrawableHeight - overlayTexture.height - 10;
+                }
+                else if (i == Overlay::OverlayPlayerUI) {
+                    // Top center (same top anchoring as the Debug overlay)
+                    renderRect.x = (m_LastDrawableWidth - overlayTexture.width) / 2;
+                    renderRect.y = m_LastDrawableHeight - overlayTexture.height;
+                }
 
                 renderRect.w = overlayTexture.width;
                 renderRect.h = overlayTexture.height;

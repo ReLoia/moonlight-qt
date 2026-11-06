@@ -376,6 +376,19 @@ ApplicationWindow {
 
     }
 
+    // Bottom-left controller sidebar. Visible on the hosts and games lists
+    // whenever there is at least one (connected or saved) controller, and
+    // reachable by navigating left (or with Tab) from those lists. The
+    // vertical position can be nudged with the left stick (L3) from the UI.
+    ControllerPanel {
+        id: controllerPanel
+        anchors.left: parent.left
+        anchors.leftMargin: 36
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 28 + controllerPanel.logoOffset
+        z: 90
+    }
+
     // This timer keeps us polling for 5 minutes of inactivity
     // to allow the user to work with Moonlight on a second display
     // while dealing with configuration issues. This will ensure
@@ -499,6 +512,13 @@ ApplicationWindow {
         text: qsTr("Are you sure you want to quit?")
         // For keyboard/gamepad navigation
         onAccepted: Qt.quit()
+    }
+
+    // Bluetooth device list, opened from the home screen and from the
+    // controller sidebar. It lives here so both places share one dialog
+    // (and one device list).
+    BluetoothDialog {
+        id: bluetoothDialog
     }
 
     // HACK: This belongs in StreamSegue but keeping a dialog around after the parent

@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="SELECTIVE" />
+  </component>
+  <component name="BackendCodeEditorMiscSettings">
+    <option name="/Default/Housekeeping/FeatureSuggestion/FeatureSuggestionManager/DisabledSuggesters/=SwitchToGoToActionSuggester/@EntryIndexedValue" value="true" type="bool" />
+  </component>
+  <component name="CMakeProjectFlavorService">
+    <option name="flavorId" value="CMakePlainProjectFlavor" />
+  </component>
+  <component name="CMakeSettings">
+    <configurations>
+      <configuration PROFILE_NAME="Debug" ENABLED="true" CONFIG_NAME="Debug" />
+    </configurations>
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="76e52843-5a7c-44a5-bb74-ae69f0c790bc" name="Changes" comment="">
+      <change afterPath="$PROJECT_DIR$/app/gui/ControllerPanel.qml" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/app/res/restart.svg" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/app/res/xbox360_guide_base.svg" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/app/res/xbox360_guide_q1.svg" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/app/res/xbox360_guide_q2.svg" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/app/res/xbox360_guide_q3.svg" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/app/res/xbox360_guide_q4.svg" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/app.pro" beforeDir="false" afterPath="$PROJECT_DIR$/app/app.pro" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/backend/systemproperties.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/backend/systemproperties.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/backend/systemproperties.h" beforeDir="false" afterPath="$PROJECT_DIR$/app/backend/systemproperties.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/deploy/linux/com.moonlight_stream.Moonlight.appdata.xml" beforeDir="false" afterPath="$PROJECT_DIR$/app/deploy/linux/com.moonlight_stream.Moonlight.appdata.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/gui/AppView.qml" beforeDir="false" afterPath="$PROJECT_DIR$/app/gui/AppView.qml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/gui/PcView.qml" beforeDir="false" afterPath="$PROJECT_DIR$/app/gui/PcView.qml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/gui/main.qml" beforeDir="false" afterPath="$PROJECT_DIR$/app/gui/main.qml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/gui/sdlgamepadkeynavigation.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/gui/sdlgamepadkeynavigation.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/gui/sdlgamepadkeynavigation.h" beforeDir="false" afterPath="$PROJECT_DIR$/app/gui/sdlgamepadkeynavigation.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/qml.qrc" beforeDir="false" afterPath="$PROJECT_DIR$/app/qml.qrc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/resources.qrc" beforeDir="false" afterPath="$PROJECT_DIR$/app/resources.qrc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/settings/streamingpreferences.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/settings/streamingpreferences.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/settings/streamingpreferences.h" beforeDir="false" afterPath="$PROJECT_DIR$/app/settings/streamingpreferences.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/input/gamepad.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/input/gamepad.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/input/input.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/input/input.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/input/input.h" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/input/input.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/session.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/session.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/session.h" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/session.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/d3d11va.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/d3d11va.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/drm.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/drm.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/dxva2.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/dxva2.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/eglvid.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/eglvid.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/plvk.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/plvk.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/sdlvid.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/sdlvid.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/vaapi.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/vaapi.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/vdpau.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/vdpau.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/vt_avsamplelayer.mm" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/vt_avsamplelayer.mm" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/vt_metal.mm" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/ffmpeg-renderers/vt_metal.mm" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/overlaymanager.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/overlaymanager.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/streaming/video/overlaymanager.h" beforeDir="false" afterPath="$PROJECT_DIR$/app/streaming/video/overlaymanager.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/version.txt" beforeDir="false" afterPath="$PROJECT_DIR$/app/version.txt" afterDir="false" />
+    </list>
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="ClangdSettings">
+    <option name="formatViaClangd" value="false" />
+  </component>
+  <component name="CopilotPersistence">
+    <persistenceIdMap>
+      <entry key="_/home/reloia/Downloads/moonlight-qt" value="3KsO089nEtNVtRHOvaDh6nLqGzv" />
+    </persistenceIdMap>
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="HighlightingSettingsPerFile">
+    <setting file="mock:///home/reloia/Downloads/moonlight-qt/app/gui/sdlgamepadkeynavigation.cpp" root0="SKIP_HIGHLIGHTING" />
+    <setting file="mock:///home/reloia/Downloads/moonlight-qt/app/gui/sdlgamepadkeynavigation.h" root0="SKIP_HIGHLIGHTING" />
+    <setting file="mock:///home/reloia/Downloads/moonlight-qt/app/settings/streamingpreferences.cpp" root0="SKIP_HIGHLIGHTING" />
+    <setting file="mock:///home/reloia/Downloads/moonlight-qt/app/settings/streamingpreferences.h" root0="SKIP_HIGHLIGHTING" />
+    <setting file="mock:///home/reloia/Downloads/moonlight-qt/app/streaming/input/gamepad.cpp" root0="SKIP_HIGHLIGHTING" />
+    <setting file="mock:///home/reloia/Downloads/moonlight-qt/app/streaming/input/input.cpp" root0="SKIP_HIGHLIGHTING" />
+    <setting file="mock:///home/reloia/Downloads/moonlight-qt/app/streaming/input/input.h" root0="SKIP_HIGHLIGHTING" />
+  </component>
+  <component name="MacroExpansionManager">
+    <option name="directoryName" value="cQbvyao4" />
+  </component>
+  <component name="McpProjectServerCommands">
+    <commands />
+    <urls />
+  </component>
+  <component name="NextEditCompletionFeaturesState">
+    <decayedCancelled>
+      <entry key="MS100" value="1.0" />
+      <entry key="MS500" value="1.0000878696148237" />
+      <entry key="S2" value="1.1311353025251771" />
+      <entry key="S5" value="1.8871965908422996" />
+      <entry key="S10" value="3.366093919998952" />
+      <entry key="S30" value="7.85672885351842" />
+      <entry key="S60" value="11.759042614182414" />
+      <entry key="M2" value="15.315816510944492" />
+      <entry key="M5" value="18.389826197510498" />
+      <entry key="M10" value="19.630217652805307" />
+      <entry key="M15" value="20.075635386966255" />
+      <entry key="M30" value="20.755819716071557" />
+      <entry key="H1" value="22.48273413814295" />
+      <entry key="H2" value="25.610091672561637" />
+      <entry key="H4" value="28.78133104413065" />
+      <entry key="D1" value="32.93950749074963" />
+      <entry key="W1" value="33.84302740644026" />
+    </decayedCancelled>
+    <decayedSelected>
+      <entry key="MS100" value="0.0" />
+      <entry key="MS500" value="0.0" />
+      <entry key="S2" value="0.0" />
+      <entry key="S5" value="0.0" />
+      <entry key="S10" value="0.0" />
+      <entry key="S30" value="0.0" />
+      <entry key="S60" value="0.0" />
+      <entry key="M2" value="0.0" />
+      <entry key="M5" value="0.0" />
+      <entry key="M10" value="0.0" />
+      <entry key="M15" value="0.0" />
+      <entry key="M30" value="0.0" />
+      <entry key="H1" value="0.0" />
+      <entry key="H2" value="0.0" />
+      <entry key="H4" value="0.0" />
+      <entry key="D1" value="0.0" />
+      <entry key="W1" value="0.0" />
+    </decayedSelected>
+    <decayedShown>
+      <entry key="MS100" value="0.7422617853145246" />
+      <entry key="MS500" value="0.9422149932015365" />
+      <entry key="S2" value="1.1148944102945455" />
+      <entry key="S5" value="1.8774521115029064" />
+      <entry key="S10" value="3.357632579167768" />
+      <entry key="S30" value="7.85018938808907" />
+      <entry key="S60" value="11.754561838786147" />
+      <entry key="M2" value="15.313133104767974" />
+      <entry key="M5" value="18.388619507974962" />
+      <entry key="M10" value="19.629589270740354" />
+      <entry key="M15" value="20.075210650269472" />
+      <entry key="M30" value="20.75560387213374" />
+      <entry key="H1" value="22.482623741443643" />
+      <entry key="H2" value="25.610034547222003" />
+      <entry key="H4" value="28.781301535121234" />
+      <entry key="D1" value="32.939502368131144" />
+      <entry key="W1" value="33.843026668318025" />
+    </decayedShown>
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 2,
+  &quot;fromUser&quot;: false
+}</component>
+  <component name="ProjectId" id="3KsNQr1UOE0n5IPembzpZc6xKeM" />
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "CidrDebugProfileConversion": "true",
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.MCP Project settings loaded": "true",
+    "RunOnceActivity.RadMigrateCodeStyle": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.cidr.known.project.marker": "true",
+    "RunOnceActivity.readMode.enableVisualFormatting": "true",
+    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "cf.first.check.clang-format": "false",
+    "cidr.known.project.marker": "true",
+    "codeWithMe.voiceChat.enabledByDefault": "false",
+    "copilot.chat.legacySessionMetadata.migrated": "true",
+    "git-widget-placeholder": "master",
+    "last_opened_file_path": "/home/reloia/Downloads/moonlight-qt",
+    "node.js.detected.package.eslint": "true",
+    "node.js.detected.package.tslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "node.js.selected.package.tslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm",
+    "python.packages.toolwindow.project.migrated.to.right.top.v2": "true",
+    "settings.editor.selected.configurable": "preferences.pluginManager"
+  }
+}]]></component>
+  <component name="SelectedDebugProfileService">{
+  &quot;profileIdByStamp&quot;: [],
+  &quot;modificationCount&quot;: 1
+}</component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="76e52843-5a7c-44a5-bb74-ae69f0c790bc" name="Changes" comment="" />
+      <created>1792342303334</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1792342303334</updated>
+    </task>
+    <servers />
+  </component>
+  <component name="TypeScriptGeneratedFilesManager">
+    <option name="version" value="3" />
+  </component>
+  <component name="Vcs.Log.Tabs.Properties">
+    <option name="TAB_STATES">
+      <map>
+        <entry key="MAIN">
+          <value>
+            <State />
+          </value>
+        </entry>
+      </map>
+    </option>
+  </component>
+  <component name="XSLT-Support.FileAssociations.UIState">
+    <expand />
+    <select />
+  </component>
+</project>

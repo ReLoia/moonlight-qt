@@ -1573,6 +1573,16 @@ void DrmRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             overlayRect.x = 0;
             overlayRect.y = 0;
         }
+        else if (type == Overlay::OverlayCursorUI) {
+            // Top right (20 px margin from the screen edges)
+            overlayRect.x = m_OutputRect.w - newSurface->w - 20;
+            overlayRect.y = 10;
+        }
+        else if (type == Overlay::OverlayPlayerUI) {
+            // Top center (10 px margin from the top edge)
+            overlayRect.x = (m_OutputRect.w - newSurface->w) / 2;
+            overlayRect.y = 10;
+        }
 
         overlayRect.w = newSurface->w;
         overlayRect.h = newSurface->h;

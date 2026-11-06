@@ -3,8 +3,10 @@
 #include <QKeyEvent>
 #include <QGuiApplication>
 #include <QWindow>
+#include <QtGlobal>
 
 #include "settings/mappingmanager.h"
+#include "streaming/input/gamepadidentity.h"
 
 #define AXIS_NAVIGATION_REPEAT_DELAY 150
 
@@ -183,6 +185,11 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
             case SDL_CONTROLLER_BUTTON_B:
                 sendKey(type, Qt::Key_Escape);
                 break;
+            case SDL_CONTROLLER_BUTTON_LEFTSTICK:
+                if (type == QEvent::Type::KeyPress) {
+                    emit leftStickButtonPressed();
+                }
+                break;
             case SDL_CONTROLLER_BUTTON_X:
                 sendKey(type, Qt::Key_Menu);
                 break;
@@ -304,4 +311,120 @@ int SdlGamepadKeyNavigation::getConnectedGamepads()
     }
 
     return count;
+}
+
+QVariantList SdlGamepadKeyNavigation::getConnectedGamepadsDetailed()
+{
+    QVariantList gamepads;
+
+    // If the joystick subsystem isn't running (no UI navigation and no
+    // active stream session), there is nothing to enumerate.
+    if (!SDL_WasInit(SDL_INIT_JOYSTICK)) {
+        return gamepads;
+    }
+
+    // Let SDL scan for hotplugged/removed devices so the device list is
+    // up to date. This does not pump video or other event categories.
+    SDL_JoystickUpdate();
+
+    int numJoysticks = SDL_NumJoysticks();
+    QSet<QString> usedKeys;
+    for (int i = 0; i < numJoysticks; i++) {
+        if (!SDL_IsGameController(i)) {
+            continue;
+        }
+
+        char guidStr[33];
+        SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i),
+                                  guidStr, sizeof(guidStr));
+
+        const char* name = nullptr;
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+        name = SDL_GameControllerNameForIndex(i);
+#endif
+        if (name == nullptr) {
+            name = SDL_JoystickNameForIndex(i);
+        }
+
+        QVariantMap gamepad;
+        gamepad["name"] = name != nullptr ? QString::fromUtf8(name) : tr("Unknown controller");
+        gamepad["guid"] = QString::fromLatin1(guidStr);
+
+        // Open the joystick once to build the identity key and query the
+        // battery level. Opening by index triggers SDL's hotplug detection,
+        // so the data reflects the current state of the device list.
+        SDL_Joystick* joystick = SDL_JoystickOpen(i);
+        QString key;
+        int battery = -1; // SDL_JOYSTICK_POWER_UNKNOWN
+        if (joystick != nullptr) {
+            key = GamepadIdentity::buildKey(GamepadIdentity::query(joystick),
+                                            usedKeys, QString::fromLatin1(guidStr));
+#if SDL_VERSION_ATLEAST(2, 0, 9)
+            battery = static_cast<int>(SDL_JoystickCurrentPowerLevel(joystick));
+#endif
+            SDL_JoystickClose(joystick);
+        }
+        else {
+            key = "guid:" + QString::fromLatin1(guidStr);
+        }
+        usedKeys.insert(key);
+        gamepad["key"] = key;
+        gamepad["battery"] = battery;
+
+        int type = 0;
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+        type = static_cast<int>(SDL_GameControllerTypeForIndex(i));
+#endif
+        gamepad["type"] = type;
+
+        gamepads.append(gamepad);
+    }
+
+    return gamepads;
+}
+
+void SdlGamepadKeyNavigation::rumble(QString identityKey, int durationMs, int lowFreq, int highFreq)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 9)
+    // Look up the physical gamepad by identity key, building the keys in the
+    // same order as getConnectedGamepadsDetailed(). This ensures the correct
+    // pad vibrates even when several gamepads share the same SDL GUID or the
+    // panel order differs from the SDL attach order.
+    QSet<QString> usedKeys;
+    int numJoysticks = SDL_NumJoysticks();
+    for (int i = 0; i < numJoysticks; i++) {
+        if (!SDL_IsGameController(i)) {
+            continue;
+        }
+
+        char guidStr[33];
+        SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i),
+                                  guidStr, sizeof(guidStr));
+
+        SDL_Joystick* joystick = SDL_JoystickOpen(i);
+        if (joystick == nullptr) {
+            continue;
+        }
+
+        QString key = GamepadIdentity::buildKey(GamepadIdentity::query(joystick),
+                                                usedKeys, QString::fromLatin1(guidStr));
+        SDL_JoystickClose(joystick);
+        usedKeys.insert(key);
+
+        if (key.compare(identityKey, Qt::CaseInsensitive) == 0) {
+            SDL_GameController* controller = SDL_GameControllerOpen(i);
+            if (controller != nullptr) {
+                SDL_GameControllerRumble(controller, lowFreq, highFreq, durationMs);
+                SDL_GameControllerClose(controller);
+            }
+            return;
+        }
+    }
+#else
+    // For older SDL versions, we'd need haptic support which isn't initialized here
+    Q_UNUSED(identityKey);
+    Q_UNUSED(durationMs);
+    Q_UNUSED(lowFreq);
+    Q_UNUSED(highFreq);
+#endif
 }

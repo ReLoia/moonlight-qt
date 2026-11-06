@@ -169,6 +169,15 @@ private:
 
     void notifyMouseEmulationMode(bool enabled);
 
+    // Shows a transient on-screen notification ("Xbox Controller -> Player 2")
+    // when a gamepad is assigned a player slot or goes away mid-stream, so
+    // players immediately know which physical controller maps to which
+    // player index on the host. playerIndex is the assigned slot, or -1 in
+    // single-controller mode where no slot numbering is shown.
+    void notifyControllerSlotChanged(int playerIndex,
+                                     const QString& controllerName,
+                                     bool connected);
+
     void updateOptimalWindowDisplayMode();
 
     enum class DecoderAvailability {
@@ -281,6 +290,12 @@ private:
     Uint32 m_DropAudioEndTime;
 
     Overlay::OverlayManager m_OverlayManager;
+
+    // Accumulated notification lines of the player assignment overlay and
+    // the SDL tick at which it should be hidden again. Only touched from
+    // the session (SDL main) thread.
+    QString m_PlayerUiOverlayText;
+    Uint32 m_PlayerUiOverlayExpiryTicks;
 
     static CONNECTION_LISTENER_CALLBACKS k_ConnCallbacks;
     static Session* s_ActiveSession;

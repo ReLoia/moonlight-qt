@@ -10,6 +10,11 @@ namespace Overlay {
 enum OverlayType {
     OverlayDebug,
     OverlayStatusUpdate,
+    OverlayCursorUI,
+    // Transient notification showing which player slot a controller was
+    // assigned to (or that it went away) when gamepads come and go
+    // mid-stream. Rendered top-center and auto-hidden by the session.
+    OverlayPlayerUI,
     OverlayMax
 };
 
@@ -42,6 +47,7 @@ public:
 private:
     void notifyOverlayUpdated(OverlayType type);
     SDL_Surface* RenderTextOutlinedWrapped(TTF_Font* font, const char* text, SDL_Color textColor, SDL_Color outlineColor, int outlineWidth, int wrapWidth);
+    SDL_Surface* RenderCursorUiSurface(TTF_Font* font, const char* guid);
 
     struct {
         bool enabled;

@@ -1192,6 +1192,16 @@ bool D3D11VARenderer::createOverlayVertexBuffer(Overlay::OverlayType type, int w
         renderRect.x = 0;
         renderRect.y = m_DisplayHeight - height;
     }
+    else if (type == Overlay::OverlayCursorUI) {
+        // Top right (20 px margin from the screen edges)
+        renderRect.x = m_DisplayWidth - width - 20;
+        renderRect.y = 10;
+    }
+    else if (type == Overlay::OverlayPlayerUI) {
+        // Top center (same top anchoring as the Debug overlay)
+        renderRect.x = (m_DisplayWidth - width) / 2;
+        renderRect.y = m_DisplayHeight - height;
+    }
 
     renderRect.w = width;
     renderRect.h = height;

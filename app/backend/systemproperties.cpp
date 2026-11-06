@@ -4,6 +4,7 @@
 #include <QGuiApplication>
 #include <QLibraryInfo>
 #include <QProcess>
+#include <QTimer>
 
 #include "streaming/session.h"
 #include "streaming/streamutils.h"
@@ -218,16 +219,219 @@ void SystemProperties::waitForAsyncLoad()
 
 void SystemProperties::powerOff()
 {
+    startPowerAction(false);
+}
+
+void SystemProperties::reboot()
+{
+    startPowerAction(true);
+}
+
+// Some attempts (systemctl with a polkit agent running) only complete once
+// the user has answered an authentication prompt, so an attempt is allowed to
+// take long enough for a password to be typed before it is abandoned.
+static const int kPowerActionStepTimeoutMs = 60 * 1000;
+
+QString SystemProperties::findPowerProgram(const QString& name)
+{
+    return Utils::findProgram(name);
+}
+
+void SystemProperties::startPowerAction(bool reboot)
+{
+    if (powerActionRunning) {
+        // Already in flight (the button can be pressed again before the
+        // first attempt has finished)
+        return;
+    }
+
+    powerActionRunning = true;
+    powerActionStep = 0;
+    powerActionError.clear();
+    powerActionSteps.clear();
+
 #ifdef Q_OS_WIN32
-    QProcess::startDetached("shutdown", QStringList() << "/s" << "/t" << "0");
+    const QString winShutdown = findPowerProgram("shutdown");
+    if (winShutdown.isEmpty()) {
+        powerActionError += tr("shutdown.exe could not be found.") + QLatin1Char('\n');
+    }
+    else {
+        powerActionSteps.append(QStringList() << winShutdown << (reboot ? QStringLiteral("/r") : QStringLiteral("/s"))
+                                              << QStringLiteral("/t") << QStringLiteral("0"));
+    }
 #elif defined(Q_OS_DARWIN)
-    QProcess::startDetached("osascript", QStringList() << "-e" << "tell app \"System Events\" to shut down");
+    const QString osascript = findPowerProgram("osascript");
+    if (osascript.isEmpty()) {
+        powerActionError += tr("osascript could not be found.") + QLatin1Char('\n');
+    }
+    else {
+        powerActionSteps.append(QStringList() << osascript << QStringLiteral("-e")
+                                              << QString("tell app \"System Events\" to %1")
+                                                     .arg(reboot ? QStringLiteral("restart") : QStringLiteral("shut down")));
+    }
 #else
-    // systemctl works from an unprivileged desktop session on systemd systems
-    if (!QProcess::startDetached("systemctl", QStringList() << "poweroff")) {
-        QProcess::startDetached("shutdown", QStringList() << "-h" << "now");
+    const QString systemctl = findPowerProgram("systemctl");
+    const QString shutdown = findPowerProgram("shutdown");
+    const QString pkexec = findPowerProgram("pkexec");
+
+    if (systemctl.isEmpty()) {
+        powerActionError += tr("systemctl could not be found.") + QLatin1Char('\n');
+    }
+    if (shutdown.isEmpty()) {
+        powerActionError += tr("shutdown could not be found.") + QLatin1Char('\n');
+    }
+
+    // 1. Ask systemd from the session. This works without extra privileges
+    //    when a polkit agent is running; without one it fails immediately
+    //    with "Interactive authentication required." and we fall through.
+    if (!systemctl.isEmpty()) {
+        powerActionSteps.append(QStringList() << systemctl
+                                              << (reboot ? QStringLiteral("reboot") : QStringLiteral("poweroff"))
+                                              << QStringLiteral("--no-block"));
+    }
+
+    // 2. The traditional shutdown command, for systems where logind allows
+    //    it without authentication (or where we happen to have privileges).
+    if (!shutdown.isEmpty()) {
+        powerActionSteps.append(QStringList() << shutdown
+                                              << (reboot ? QStringLiteral("-r") : QStringLiteral("-h"))
+                                              << QStringLiteral("now"));
+    }
+
+    // 3. pkexec asks for a password with a graphical prompt. This is the
+    //    attempt that makes the buttons work on machines where the session
+    //    itself is not allowed to power the system off.
+    if (!pkexec.isEmpty() && !systemctl.isEmpty()) {
+        powerActionSteps.append(QStringList() << pkexec << systemctl
+                                              << (reboot ? QStringLiteral("reboot") : QStringLiteral("poweroff")));
+    }
+
+    // 4. Same, for systems that only ship the shutdown command.
+    if (!pkexec.isEmpty() && !shutdown.isEmpty()) {
+        powerActionSteps.append(QStringList() << pkexec << shutdown
+                                              << (reboot ? QStringLiteral("-r") : QStringLiteral("-h"))
+                                              << QStringLiteral("now"));
     }
 #endif
+
+    if (powerActionSteps.isEmpty()) {
+        finishPowerAction(false, powerActionError.isEmpty() ?
+                             tr("No program capable of powering off this system was found.") :
+                             powerActionError);
+        return;
+    }
+
+    runNextPowerStep();
+}
+
+void SystemProperties::runNextPowerStep()
+{
+    if (powerActionStep >= powerActionSteps.size()) {
+        finishPowerAction(false, powerActionError);
+        return;
+    }
+
+    const QStringList step = powerActionSteps.at(powerActionStep);
+    powerActionStep++;
+
+    const QString stepText = step.join(QLatin1Char(' '));
+
+    if (powerActionProcess) {
+        powerActionProcess->disconnect(this);
+        powerActionProcess->deleteLater();
+        powerActionProcess = nullptr;
+    }
+
+    if (!powerActionTimeout) {
+        powerActionTimeout = new QTimer(this);
+        powerActionTimeout->setSingleShot(true);
+    }
+
+    auto* process = new QProcess(this);
+    powerActionProcess = process;
+    process->setProcessChannelMode(QProcess::MergedChannels);
+    process->start(step.first(), step.mid(1));
+
+    // Completes the attempt currently running: either it was accepted by the
+    // system, or its failure is recorded and the next candidate is tried.
+    auto advance = [this, process, stepText](bool succeeded, const QString& failure) {
+        if (process != powerActionProcess) {
+            return; // Already handled by another signal or by the timeout
+        }
+        powerActionProcess = nullptr;
+        powerActionTimeout->stop();
+        powerActionTimeout->disconnect(this);
+        process->deleteLater();
+
+        if (succeeded) {
+            finishPowerAction(true, QString());
+            return;
+        }
+
+        powerActionError += stepText + QLatin1String(": ") + failure + QLatin1Char('\n');
+        runNextPowerStep();
+    };
+
+    connect(process, &QProcess::finished, this,
+            [advance, process](int exitCode, QProcess::ExitStatus status) {
+                const QString output = QString::fromLocal8Bit(process->readAll()).trimmed();
+                if (status == QProcess::NormalExit && exitCode == 0) {
+                    advance(true, QString());
+                }
+                else if (output.isEmpty()) {
+                    advance(false, tr("the command failed with exit code %1").arg(exitCode));
+                }
+                else {
+                    advance(false, output);
+                }
+            });
+
+    connect(process, &QProcess::errorOccurred, this,
+            [advance, process](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart) {
+                    advance(false, process->errorString());
+                }
+                // Crashes and early exits are also reported through
+                // finished(); advance() ignores the duplicate notification.
+            });
+
+    powerActionTimeout->disconnect(this);
+    connect(powerActionTimeout, &QTimer::timeout, this,
+            [this, process, stepText]() {
+                if (process != powerActionProcess) {
+                    return;
+                }
+                powerActionProcess = nullptr;
+                process->disconnect(this);
+                process->kill();
+                process->deleteLater();
+
+                powerActionError += stepText + QLatin1String(": ") +
+                        tr("no response, the attempt was abandoned") + QLatin1Char('\n');
+                runNextPowerStep();
+            });
+    powerActionTimeout->start(kPowerActionStepTimeoutMs);
+}
+
+void SystemProperties::finishPowerAction(bool success, const QString& detail)
+{
+    if (powerActionTimeout) {
+        powerActionTimeout->stop();
+        powerActionTimeout->disconnect(this);
+    }
+    if (powerActionProcess) {
+        powerActionProcess->disconnect(this);
+        powerActionProcess->deleteLater();
+        powerActionProcess = nullptr;
+    }
+
+    powerActionSteps.clear();
+    powerActionStep = 0;
+    powerActionRunning = false;
+
+    if (!success) {
+        emit powerActionFailed(detail.trimmed());
+    }
 }
 
 void SystemProperties::refreshDisplays()

@@ -213,6 +213,16 @@ void EGLRenderer::renderOverlay(Overlay::OverlayType type, int viewportWidth, in
             // Top left
             overlayRect.x = 0;
             overlayRect.y = viewportHeight - newSurface->h;
+        }
+        else if (type == Overlay::OverlayCursorUI) {
+            // Top right (20 px margin from the screen edges)
+            overlayRect.x = viewportWidth - newSurface->w - 20;
+            overlayRect.y = viewportHeight - newSurface->h - 20;
+        }
+        else if (type == Overlay::OverlayPlayerUI) {
+            // Top center (same top anchoring as the Debug overlay)
+            overlayRect.x = (viewportWidth - newSurface->w) / 2;
+            overlayRect.y = viewportHeight - newSurface->h;
         } else {
             SDL_assert(false);
         }

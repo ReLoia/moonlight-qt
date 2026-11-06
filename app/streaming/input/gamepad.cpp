@@ -3,6 +3,7 @@
 #include <Limelight.h>
 #include "SDL_compat.h"
 #include "settings/mappingmanager.h"
+#include "streaming/input/gamepadidentity.h"
 #include "utils.h"
 
 #include <QtMath>
@@ -529,39 +530,28 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
         // before we've processed the add event.
         for (int i = 0; i < MAX_GAMEPADS; i++) {
             if (m_GamepadState[i].controller == controller) {
+                // We already have this controller open in a slot. This can happen
+                // if a stale device index in a queued ADD event resolves to a
+                // different physical device that we've already opened. Reconcile
+                // by closing the duplicate handle and keeping the existing slot.
                 SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                            "Received duplicate add event for controller index: %d",
-                            event->which);
+                            "Received duplicate add event for controller index: %d (already in slot %d)",
+                            event->which, i);
                 SDL_GameControllerClose(controller);
                 return;
             }
         }
 
-        // We used to use SDL_GameControllerGetPlayerIndex() here but that
-        // can lead to strange issues due to bugs in Windows where an Xbox
-        // controller will join as player 2, even though no player 1 controller
-        // is connected at all. This pretty much screws any attempt to use
-        // the gamepad in single player games, so just assign them in order from 0.
-        i = 0;
-
-        for (; i < MAX_GAMEPADS; i++) {
-            SDL_assert(m_GamepadState[i].controller != controller);
-            if (m_GamepadState[i].controller == NULL) {
-                // Found an empty slot
-                break;
-            }
-        }
-
-        if (i == MAX_GAMEPADS) {
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-                         "No open gamepad slots found!");
-            SDL_GameControllerClose(controller);
-            return;
-        }
-
+        // Get the device GUID for the ignore-list check and identity fallback
         SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(SDL_GameControllerGetJoystick(controller)),
                                   guidStr, sizeof(guidStr));
-        if (m_IgnoreDeviceGuids.contains(guidStr, Qt::CaseInsensitive))
+        QString guid = QString::fromLatin1(guidStr);
+
+        // Devices on the ignore list are dropped before we build an identity
+        // key for them, so they can never claim a key or a player slot.
+        // NB: getAttachedGamepadMask() performs these checks in the same order
+        // so both paths agree on the identity key and the slot of every pad.
+        if (m_IgnoreDeviceGuids.contains(guid, Qt::CaseInsensitive))
         {
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                         "Skipping ignored device with GUID: %s",
@@ -570,7 +560,59 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
             return;
         }
 
+        // Build a per-device identity key. Unlike the GUID, this can tell two
+        // controllers apart when they report identical VID/PID (for example,
+        // Bluetooth Xbox controllers on xpadneo, where every pad has the same
+        // fake IDs and SDL builds the same GUID for all of them).
+        GamepadIdentityValues identity = GamepadIdentity::query(SDL_GameControllerGetJoystick(controller));
+        QSet<QString> usedKeys;
+        for (int j = 0; j < MAX_GAMEPADS; j++) {
+            if (m_GamepadState[j].controller != NULL) {
+                usedKeys.insert(QString::fromLatin1(m_GamepadState[j].identityKey));
+            }
+        }
+        QString deviceKey = GamepadIdentity::buildKey(identity, usedKeys, guid);
+
+        // Controllers the user disconnected from the controller sidebar must
+        // never be assigned a player slot, because the host would otherwise
+        // see them as an extra (unexpected) player.
+        if (m_DisconnectedKeys.contains(deviceKey, Qt::CaseInsensitive)) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                        "Skipping disconnected gamepad with key: %s",
+                        deviceKey.toLatin1().constData());
+            SDL_GameControllerClose(controller);
+            return;
+        }
+
+        // Ask the shared slot assignment logic where this pad belongs. It uses
+        // the same rules (player order -> sticky slot -> arrival order) as
+        // getAttachedGamepadMask(), so the mask we reported to the host at
+        // launch matches the player index we use from now on.
+        bool takenSlots[MAX_GAMEPADS];
+        for (int j = 0; j < MAX_GAMEPADS; j++) {
+            takenSlots[j] = m_GamepadState[j].controller != NULL;
+        }
+        i = chooseGamepadSlot(deviceKey, guid, takenSlots);
+
+        if (i >= MAX_GAMEPADS) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                         "No open gamepad slots found!");
+            SDL_GameControllerClose(controller);
+            return;
+        }
+
+        // Remember the identity key -> slot mapping for sticky assignment on re-add
+        if (m_MultiController) {
+            m_DeviceKeyToSlot[deviceKey] = i;
+
+            // Also persist the mapping so this physical controller comes back
+            // as the same player in future sessions, even if it is plugged
+            // into a different port or connects in a different order.
+            recordSlotBinding(deviceKey, i);
+        }
+
         state = &m_GamepadState[i];
+        qstrncpy(state->identityKey, deviceKey.toLatin1().constData(), sizeof(state->identityKey));
         if (m_MultiController) {
             state->index = i;
 
@@ -648,6 +690,24 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
         if (mapping != nullptr) {
             SDL_free((void*)mapping);
         }
+
+        // Log the identity details used to tell identical-GUID controllers apart.
+        // The device path also reveals the driver in use: /dev/hidrawN means
+        // SDL's HIDAPI driver claimed the pad, /dev/input/eventN means evdev
+        // (which is what happens for xpadneo devices on Linux).
+        uint16_t productVersion = 0;
+#if SDL_VERSION_ATLEAST(2, 0, 9)
+        productVersion = SDL_GameControllerGetProductVersion(state->controller);
+#endif
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Gamepad %d identity: key: %s | serial: %s | uniq: %s | path: %s | instance ID: %d | product version: 0x%.4x",
+                    i,
+                    deviceKey.toLatin1().constData(),
+                    identity.serial.isEmpty() ? "<empty>" : identity.serial.toLatin1().constData(),
+                    identity.uniq.isEmpty() ? "<empty>" : identity.uniq.toLatin1().constData(),
+                    identity.path.isEmpty() ? "<empty>" : identity.path.toLatin1().constData(),
+                    (int)state->jsId,
+                    productVersion);
 
         // Add this gamepad to the gamepad mask
         if (m_MultiController) {
@@ -771,6 +831,14 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
         if (powerLevel != SDL_JOYSTICK_POWER_UNKNOWN) {
             sendGamepadBatteryState(state, powerLevel);
         }
+
+        // Show a transient "Xbox Controller -> Player 2" overlay so players
+        // immediately know which physical pad was assigned which slot.
+        if (Session::get() != nullptr) {
+            Session::get()->notifyControllerSlotChanged(m_MultiController ? state->index : -1,
+                                                        name != nullptr ? QString::fromUtf8(name) : QString(),
+                                                        true);
+        }
     }
     else if (event->type == SDL_CONTROLLERDEVICEREMOVED) {
         state = findStateForGamepad(event->which);
@@ -779,6 +847,14 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
                 Session::get()->notifyMouseEmulationMode(false);
                 SDL_RemoveTimer(state->mouseEmulationTimer);
             }
+
+            // Remember the identity key and name before closing the controller
+            // so we can clear the sticky mapping and notify the overlay. The
+            // key tells identical-GUID devices apart.
+            QString deviceKey = QString::fromLatin1(state->identityKey);
+            const char* removedName = SDL_GameControllerName(state->controller);
+            QString removedNameString = removedName != nullptr ? QString::fromUtf8(removedName) : QString();
+            int removedIndex = state->index;
 
             SDL_GameControllerClose(state->controller);
 
@@ -792,6 +868,13 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
             if (m_MultiController) {
                 SDL_assert(m_GamepadMask & (1 << state->index));
                 m_GamepadMask &= ~(1 << state->index);
+
+                // Clear the sticky identity key->slot mapping for this device.
+                // Only remove the mapping if it points to the slot being freed,
+                // in case a different device has since claimed that key's slot.
+                if (m_DeviceKeyToSlot.value(deviceKey) == state->index) {
+                    m_DeviceKeyToSlot.remove(deviceKey);
+                }
             }
             else {
                 SDL_assert(m_GamepadMask == 0x1);
@@ -807,6 +890,14 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
 
             // Clear all remaining state from this slot
             SDL_memset(state, 0, sizeof(*state));
+
+            // Show a transient notification so players know which pad went
+            // away (and which player slot it held).
+            if (Session::get() != nullptr) {
+                Session::get()->notifyControllerSlotChanged(m_MultiController ? removedIndex : -1,
+                                                            removedNameString,
+                                                            false);
+            }
         }
     }
 }
@@ -1040,30 +1131,230 @@ QString SdlInputHandler::getUnmappedGamepads()
     return ret;
 }
 
+// Looks up a learned slot binding ("identityKey<US>slot") for the given key
+// and returns the slot, or -1 if no valid binding exists. Bindings created
+// by older versions of this code used GUIDs as the key, so GUID-based
+// fallback matching is handled by the caller via m_PlayerOrder.
+static int slotForBinding(const QStringList& bindings, const QString& deviceKey)
+{
+    const QChar sep('\x1f');
+    for (const QString& binding : bindings) {
+        int idx = binding.lastIndexOf(sep);
+        if (idx > 0 && binding.left(idx).compare(deviceKey, Qt::CaseInsensitive) == 0) {
+            bool ok = false;
+            int slot = binding.mid(idx + 1).toInt(&ok);
+            if (ok && slot >= 0 && slot < MAX_GAMEPADS) {
+                return slot;
+            }
+        }
+    }
+
+    return -1;
+}
+
+int SdlInputHandler::chooseGamepadSlot(const QString& deviceKey, const QString& guid,
+                                       const bool takenSlots[MAX_GAMEPADS]) const
+{
+    if (m_MultiController) {
+        // 1. Preferred slot from the user-configured player order. Entries are
+        // stored as identity keys, but older data used GUIDs, so match those
+        // too. Note that two pads can share a GUID: the first one to arrive
+        // claims the slot and the second falls through to the next rule.
+        int preferredIndex = m_PlayerOrder.indexOf(deviceKey, Qt::CaseInsensitive);
+        if (preferredIndex < 0) {
+            preferredIndex = m_PlayerOrder.indexOf(guid, Qt::CaseInsensitive);
+        }
+        if (preferredIndex >= 0 && preferredIndex < MAX_GAMEPADS &&
+                !takenSlots[preferredIndex]) {
+            return preferredIndex;
+        }
+
+        // 2. Sticky slot from a previous connection of this exact physical
+        // device during this session (identity key -> slot mapping)
+        if (m_DeviceKeyToSlot.contains(deviceKey)) {
+            int stickySlot = m_DeviceKeyToSlot.value(deviceKey);
+            if (stickySlot >= 0 && stickySlot < MAX_GAMEPADS &&
+                    !takenSlots[stickySlot]) {
+                return stickySlot;
+            }
+        }
+
+        // 3. Slot learned in a previous session (persisted identity key ->
+        // slot binding). This makes player indices stick across app restarts
+        // with zero configuration.
+        int learnedSlot = slotForBinding(m_SlotBindings, deviceKey);
+        if (learnedSlot >= 0 && !takenSlots[learnedSlot]) {
+            return learnedSlot;
+        }
+    }
+
+    // 4. First free slot (arrival order fallback)
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (!takenSlots[i]) {
+            return i;
+        }
+    }
+
+    return MAX_GAMEPADS;
+}
+
+void SdlInputHandler::recordSlotBinding(const QString& deviceKey, int slot)
+{
+    const QChar sep('\x1f');
+    QString slotString = QString::number(slot);
+    QString entry = deviceKey + sep + slotString;
+
+    // If this binding is already known and up to date, keep everything as-is
+    // (including its position in the eviction order) to avoid pointless
+    // settings writes on every stream start.
+    QStringList updated;
+    for (const QString& binding : m_SlotBindings) {
+        int idx = binding.lastIndexOf(sep);
+        if (idx > 0 && binding.left(idx).compare(deviceKey, Qt::CaseInsensitive) == 0) {
+            if (binding.mid(idx + 1) == slotString) {
+                return;
+            }
+
+            // Drop the stale entry; the new binding is appended below so the
+            // most recently used bindings survive eviction the longest.
+            continue;
+        }
+        updated.append(binding);
+    }
+    updated.append(entry);
+
+    // Keep the learned table small; evict the oldest bindings first
+    while (updated.count() > 16) {
+        updated.removeFirst();
+    }
+
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                "Learning gamepad slot binding: key: %s -> slot %d",
+                deviceKey.toLatin1().constData(),
+                slot);
+
+    m_SlotBindings = updated;
+    m_Preferences->gamepadSlotBindings = updated;
+    m_Preferences->save();
+}
+
 int SdlInputHandler::getAttachedGamepadMask()
 {
-    int count;
     int mask;
+    bool takenSlots[MAX_GAMEPADS];
 
     if (!m_MultiController) {
         // Player 1 is always present in non-MC mode
         return 0x1;
     }
 
-    count = mask = 0;
+    mask = 0;
+    memset(takenSlots, 0, sizeof(takenSlots));
+
+    // Let SDL scan for hotplugged/removed devices so the device list is
+    // up to date. Controllers that were plugged in or unplugged while we
+    // were connecting must be reflected in the mask we send to the host.
+    // This mirrors getConnectedGamepadsDetailed() in the UI.
+    SDL_JoystickUpdate();
+
+    // Simulate the exact slot assignment that handleControllerDeviceEvent()
+    // will perform when SDL delivers the device-added events, so the mask we
+    // report for startup matches the player indices the pads will receive.
     int numJoysticks = SDL_NumJoysticks();
+    QSet<QString> usedKeys;
     for (int i = 0; i < numJoysticks; i++) {
         if (SDL_IsGameController(i)) {
             char guidStr[33];
             SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i),
                                       guidStr, sizeof(guidStr));
+            QString guid = QString::fromLatin1(guidStr);
 
-            if (!m_IgnoreDeviceGuids.contains(guidStr, Qt::CaseInsensitive))
-            {
-                mask |= (1 << count++);
+            // Ignored devices are skipped before their identity key is
+            // computed (identical to handleControllerDeviceEvent()), so they
+            // can never claim a key from another pad.
+            if (m_IgnoreDeviceGuids.contains(guid, Qt::CaseInsensitive)) {
+                continue;
             }
+
+            // Compute the same per-device identity key that
+            // handleControllerDeviceEvent() will use for slot assignment.
+            QString deviceKey = GamepadIdentity::keyForDeviceIndex(i, usedKeys);
+
+            // Disconnected controllers are excluded from the mask entirely:
+            // the host must not be told that an extra player exists.
+            if (m_DisconnectedKeys.contains(deviceKey, Qt::CaseInsensitive)) {
+                continue;
+            }
+
+            usedKeys.insert(deviceKey);
+
+            int slot = chooseGamepadSlot(deviceKey, guid, takenSlots);
+            if (slot >= MAX_GAMEPADS) {
+                break;
+            }
+
+            takenSlots[slot] = true;
+            mask |= (1 << slot);
         }
     }
 
     return mask;
+}
+
+void SdlInputHandler::refreshAttachedGamepads()
+{
+    // Re-evaluate the gamepad mask from the device list as it exists right
+    // now. The mask captured when this handler was constructed can be stale
+    // if a controller was plugged in or unplugged while we were connecting,
+    // which would leave the host believing in a player that never shows up
+    // (or missing one that does).
+    if (m_MultiController) {
+        bool anySlotOccupied = false;
+        for (int i = 0; i < MAX_GAMEPADS; i++) {
+            if (m_GamepadState[i].controller != NULL) {
+                anySlotOccupied = true;
+                break;
+            }
+        }
+
+        if (!anySlotOccupied) {
+            m_GamepadMask = getAttachedGamepadMask();
+        }
+    }
+
+    // Flush any stale controller device events that we queued before we
+    // entered the session event loop. These events contain device indices
+    // that may no longer be valid after SDL_JoystickDetect() runs during
+    // the connection handshake.
+    SDL_FlushEvent(SDL_CONTROLLERDEVICEADDED);
+    SDL_FlushEvent(SDL_CONTROLLERDEVICEREMOVED);
+
+    // Re-scan for currently attached gamepads and synthesize ADD events
+    // for each one. This ensures the device index (which) is valid at
+    // the time we call SDL_GameControllerOpen().
+    int numJoysticks = SDL_NumJoysticks();
+    for (int i = 0; i < numJoysticks; i++) {
+        if (SDL_IsGameController(i)) {
+            // Create a synthetic device-added event with the current valid index
+            SDL_ControllerDeviceEvent event;
+            SDL_zero(event);
+            event.type = SDL_CONTROLLERDEVICEADDED;
+            event.timestamp = SDL_GetTicks();
+            event.which = i;
+            SDL_PushEvent(reinterpret_cast<SDL_Event*>(&event));
+        }
+    }
+}
+
+QString SdlInputHandler::getGamepadGuid(int gamepadIndex)
+{
+    if (gamepadIndex < 0 || gamepadIndex >= MAX_GAMEPADS ||
+            m_GamepadState[gamepadIndex].controller == nullptr) {
+        return QString();
+    }
+
+    char guidStr[33];
+    SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(SDL_GameControllerGetJoystick(m_GamepadState[gamepadIndex].controller)),
+                              guidStr, sizeof(guidStr));
+    return QString::fromLatin1(guidStr);
 }

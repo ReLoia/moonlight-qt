@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="VcsDirectoryMappings">
+    <mapping directory="" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/app/SDL_GameControllerDB" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/moonlight-common-c/moonlight-common-c" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/moonlight-common-c/moonlight-common-c/enet" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/moonlight-common-c/moonlight-common-c/nanors" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/qmdnsengine/qmdnsengine" vcs="Git" />
+  </component>
+</project>

@@ -2,8 +2,12 @@
 
 #include <QObject>
 #include <QRect>
+#include <QStringList>
 
 #include "SDL_compat.h"
+
+class QProcess;
+class QTimer;
 
 class SystemProperties : public QObject
 {
@@ -47,6 +51,10 @@ public:
     // after explicit user confirmation.
     Q_INVOKABLE void powerOff();
 
+    // Reboots the local machine. Used by the home screen restart button
+    // after explicit user confirmation.
+    Q_INVOKABLE void reboot();
+
 signals:
     void unmappedGamepadsChanged();
     void hasHardwareAccelerationChanged();
@@ -54,12 +62,35 @@ signals:
     void maximumResolutionChanged();
     void supportsHdrChanged();
 
+    // Emitted when a power off/restart request could not be carried out by
+    // any of the mechanisms this build knows about. The detail describes
+    // every attempt and why it failed, so it can be shown to the user.
+    void powerActionFailed(const QString& detail);
+
 private slots:
     void updateDecoderProperties(bool hasHardwareAcceleration, bool rendererAlwaysFullScreen, QSize maximumResolution, bool supportsHdr);
 
 private:
+    // Runs the next candidate command for the pending power off/restart
+    void startPowerAction(bool reboot);
+    void runNextPowerStep();
+    void finishPowerAction(bool success, const QString& detail);
+
+    // Locates an administrative tool, also checking the standard system
+    // directories when it is missing from PATH (common on minimal systems
+    // and when the app is launched with a restricted environment).
+    static QString findPowerProgram(const QString& name);
+
     QThread* systemPropertyQueryThread = nullptr;
     SDL_Window* testWindow = nullptr;
+
+    // Pending power off/restart request state
+    QProcess* powerActionProcess = nullptr;
+    QTimer* powerActionTimeout = nullptr;
+    QList<QStringList> powerActionSteps;
+    QString powerActionError;
+    int powerActionStep = 0;
+    bool powerActionRunning = false;
 
     // Properties set by the constructor
     bool isRunningWayland;

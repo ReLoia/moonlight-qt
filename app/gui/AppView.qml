@@ -20,6 +20,8 @@ Item {
     property int centerShift: 120
     property int selectedIndex: 0
     property Item focusTarget: appFlick
+    // Allows the controller sidebar to be reached by navigating left from here
+    property bool sidebarEligible: true
 
     id: appRoot
     focus: true
@@ -207,8 +209,31 @@ Item {
                 centerOn(selectedIndex, true)
             }
 
-            Keys.onLeftPressed: moveSelection(-1)
+            Keys.onLeftPressed: {
+                if (selectedIndex === 0 && controllerPanel.canOpen) {
+                    controllerPanel.focusPanel()
+                }
+                else {
+                    moveSelection(-1)
+                }
+            }
             Keys.onRightPressed: moveSelection(1)
+            Keys.onTabPressed: {
+                if (controllerPanel.canOpen) {
+                    controllerPanel.focusPanel()
+                }
+                else {
+                    event.accepted = false
+                }
+            }
+            Keys.onBacktabPressed: {
+                if (controllerPanel.canOpen) {
+                    controllerPanel.focusPanel()
+                }
+                else {
+                    event.accepted = false
+                }
+            }
             Keys.onReturnPressed: activateSelected()
             Keys.onEnterPressed: activateSelected()
             Keys.onMenuPressed: openSelectedMenu()

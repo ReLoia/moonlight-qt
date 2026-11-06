@@ -766,6 +766,18 @@ void VAAPIRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             overlayRect.x = 0;
             overlayRect.y = 0;
         }
+        else if (type == Overlay::OverlayCursorUI) {
+            // Top right (negative x is adjusted to the right edge in vaPutSubpicture;
+            // 10 px margin from the screen edges)
+            overlayRect.x = -(newSurface->w + 10);
+            overlayRect.y = 10;
+        }
+        else if (type == Overlay::OverlayPlayerUI) {
+            // Top center. The exact X position is computed in renderFrame()
+            // where the window dimensions are known.
+            overlayRect.x = 0;
+            overlayRect.y = 10;
+        }
 
         overlayRect.w = newSurface->w;
         overlayRect.h = newSurface->h;
@@ -850,6 +862,13 @@ VAAPIRenderer::renderFrame(AVFrame* frame)
             }
 
             SDL_Rect overlayRect = m_OverlayRect[type];
+
+            // The player notification overlay is top-center anchored, so its
+            // exact position can only be computed once the window size is known.
+            if (type == Overlay::OverlayPlayerUI) {
+                overlayRect.x = (windowWidth - overlayRect.w) / 2;
+                overlayRect.y = 10;
+            }
 
             // Negative values are relative to the other side of the window
             if (overlayRect.x < 0) {

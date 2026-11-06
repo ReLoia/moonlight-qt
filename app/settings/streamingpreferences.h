@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QRect>
+#include <QStringList>
 #include <QQmlEngine>
 
 class StreamingPreferences : public QObject
@@ -157,6 +158,12 @@ public:
     Q_PROPERTY(bool keepAwake MEMBER keepAwake NOTIFY keepAwakeChanged)
     Q_PROPERTY(CaptureSysKeysMode captureSysKeysMode MEMBER captureSysKeysMode NOTIFY captureSysKeysModeChanged)
     Q_PROPERTY(Language language MEMBER language NOTIFY languageChanged);
+    Q_PROPERTY(QStringList gamepadPlayerOrder MEMBER gamepadPlayerOrder)
+    Q_PROPERTY(QStringList gamepadPlayerOrderNames MEMBER gamepadPlayerOrderNames)
+    Q_PROPERTY(QStringList gamepadPlayerOrderTypes MEMBER gamepadPlayerOrderTypes)
+    Q_PROPERTY(QStringList gamepadDisconnected MEMBER gamepadDisconnected)
+    Q_PROPERTY(QStringList gamepadSlotBindings MEMBER gamepadSlotBindings)
+    Q_PROPERTY(int gamepadLogoOffset MEMBER gamepadLogoOffset)
 
     Q_INVOKABLE bool retranslate();
 
@@ -200,6 +207,31 @@ public:
     Language language;
     CaptureSysKeysMode captureSysKeysMode;
     RendererSelection rendererSelection;
+
+    // Desired gamepad player order (index in list = player slot).
+    // Parallel lists store the human-readable name and SDL controller
+    // type of each entry so saved-but-disconnected controllers can
+    // still be displayed in the controller sidebar.
+    QStringList gamepadPlayerOrder;
+    QStringList gamepadPlayerOrderNames;
+    QStringList gamepadPlayerOrderTypes;
+    // Identity keys (see GamepadIdentity) of controllers the user has
+    // explicitly disconnected from the controller sidebar. Such controllers
+    // keep their sidebar entry, but they are never assigned a player slot
+    // and are therefore never announced to the host. Entries are dropped
+    // again by the sidebar as soon as the physical device disappears, so
+    // unplugging (or power cycling) a controller reconnects it.
+    QStringList gamepadDisconnected;
+    // Learned (automatic) slot assignments: entries of the form
+    // "identityKey<US>slot" remembering which player slot each physical
+    // controller was last assigned to. They make player indices stick across
+    // sessions without any manual configuration. Explicit player order (see
+    // gamepadPlayerOrder) always takes precedence. The list is kept small
+    // (oldest entries are evicted) and entries are dropped when the user
+    // forgets a controller in the sidebar.
+    QStringList gamepadSlotBindings;
+    // Vertical offset (px) of the controller logo row above the bottom edge
+    int gamepadLogoOffset;
 
 signals:
     void displayModeChanged();

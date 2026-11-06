@@ -668,6 +668,16 @@ void DXVA2Renderer::notifyOverlayUpdated(Overlay::OverlayType type)
         renderRect.x = 0;
         renderRect.y = 0;
     }
+    else if (type == Overlay::OverlayCursorUI) {
+        // Top right (20 px margin from the screen edges)
+        renderRect.x = m_DisplayWidth - newSurface->w - 20;
+        renderRect.y = 10;
+    }
+    else if (type == Overlay::OverlayPlayerUI) {
+        // Top center (10 px margin from the top edge)
+        renderRect.x = (m_DisplayWidth - newSurface->w) / 2;
+        renderRect.y = 10;
+    }
 
     renderRect.w = newSurface->w;
     renderRect.h = newSurface->h;

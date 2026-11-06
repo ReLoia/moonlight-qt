@@ -447,6 +447,16 @@ void VDPAURenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             overlayRect.x0 = 0;
             overlayRect.y0 = 0;
         }
+        else if (type == Overlay::OverlayCursorUI) {
+            // Top right (10 px margin from the screen edges)
+            overlayRect.x0 = m_DisplayWidth - newSurface->w - 10;
+            overlayRect.y0 = 10;
+        }
+        else if (type == Overlay::OverlayPlayerUI) {
+            // Top center (10 px margin from the top edge)
+            overlayRect.x0 = (m_DisplayWidth - newSurface->w) / 2;
+            overlayRect.y0 = 10;
+        }
 
         overlayRect.x1 = overlayRect.x0 + newSurface->w;
         overlayRect.y1 = overlayRect.y0 + newSurface->h;

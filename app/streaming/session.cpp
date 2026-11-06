@@ -179,11 +179,6 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
         return;
     }
 
-    if (s_ActiveSession->m_MouseEmulationRefCount > 0) {
-        // Don't display the overlay if mouse emulation is already using it
-        return;
-    }
-
     switch (connectionStatus)
     {
     case CONN_STATUS_POOR:
@@ -584,7 +579,8 @@ Session::Session(NvComputer* computer, NvApp& app, StreamingPreferences *prefere
       m_OpusDecoder(nullptr),
       m_AudioRenderer(nullptr),
       m_AudioSampleCount(0),
-      m_DropAudioEndTime(0)
+      m_DropAudioEndTime(0),
+      m_PlayerUiOverlayExpiryTicks(0)
 {
 }
 
@@ -1548,14 +1544,56 @@ void Session::notifyMouseEmulationMode(bool enabled)
     m_MouseEmulationRefCount += enabled ? 1 : -1;
     SDL_assert(m_MouseEmulationRefCount >= 0);
 
-    // We re-use the status update overlay for mouse mode notification
+    // Show the cursor mode indicator overlay while mouse emulation is active.
+    // It displays a red rounded square with a white cursor icon together with
+    // the first 6 characters of player 1's gamepad GUID.
     if (m_MouseEmulationRefCount > 0) {
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Gamepad mouse mode active\nLong press Start to deactivate");
-        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
+        QString guid = m_InputHandler->getGamepadGuid(0);
+        m_OverlayManager.updateOverlayText(Overlay::OverlayCursorUI, guid.left(6).toUtf8());
+        m_OverlayManager.setOverlayState(Overlay::OverlayCursorUI, true);
     }
     else {
-        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+        m_OverlayManager.setOverlayState(Overlay::OverlayCursorUI, false);
     }
+}
+
+void Session::notifyControllerSlotChanged(int playerIndex,
+                                          const QString& controllerName,
+                                          bool connected)
+{
+    // Build a single line for this change. Keep it ASCII-only because the
+    // overlay font has a limited glyph set. Multiple changes in quick
+    // succession (like all four pads arriving at stream start) accumulate
+    // into one stacked notification that auto-hides after a few seconds.
+    QString name = controllerName.isEmpty() ?
+                tr("Controller") : controllerName;
+    QString line;
+    if (!connected) {
+        line = tr("%1: disconnected").arg(name);
+    }
+    else if (playerIndex >= 0) {
+        line = tr("%1 -> Player %2").arg(name).arg(playerIndex + 1);
+    }
+    else {
+        line = tr("%1: connected").arg(name);
+    }
+
+    // Append the new line, keeping only the most recent few so a storm of
+    // hotplug events cannot grow the overlay without bound.
+    QStringList lines = m_PlayerUiOverlayText.split('\n', Qt::SkipEmptyParts);
+    lines.append(line);
+    while (lines.count() > 6) {
+        lines.removeFirst();
+    }
+    m_PlayerUiOverlayText = lines.join('\n');
+
+    // (Re)start the auto-hide countdown. The check happens in the SDL event
+    // loop (see exec()), so no timer thread is involved.
+    m_PlayerUiOverlayExpiryTicks = SDL_GetTicks() + 4000;
+
+    m_OverlayManager.updateOverlayText(Overlay::OverlayPlayerUI,
+                                       m_PlayerUiOverlayText.toUtf8());
+    m_OverlayManager.setOverlayState(Overlay::OverlayPlayerUI, true);
 }
 
 class AsyncConnectionStartThread : public QThread
@@ -1960,10 +1998,23 @@ void Session::exec()
     // Switch to async logging mode when we enter the SDL loop
     StreamUtils::enterAsyncLoggingMode();
 
+    // Refresh attached gamepads to discard stale device indices from
+    // queued SDL_CONTROLLERDEVICEADDED events and re-scan with current
+    // valid device indices.
+    m_InputHandler->refreshAttachedGamepads();
+
     // Hijack this thread to be the SDL main thread. We have to do this
     // because we want to suspend all Qt processing until the stream is over.
     SDL_Event event;
     for (;;) {
+        // Hide the player assignment overlay once its display time has
+        // elapsed. The SDL wait below guarantees this is evaluated at least
+        // once per second even when no other events are pending.
+        if (m_OverlayManager.isOverlayEnabled(Overlay::OverlayPlayerUI) &&
+                SDL_TICKS_PASSED(SDL_GetTicks(), m_PlayerUiOverlayExpiryTicks)) {
+            m_PlayerUiOverlayText.clear();
+            m_OverlayManager.setOverlayState(Overlay::OverlayPlayerUI, false);
+        }
 #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
         // SDL 2.0.18 has a proper wait event implementation that uses platform
         // support to block on events rather than polling on Windows, macOS, X11,

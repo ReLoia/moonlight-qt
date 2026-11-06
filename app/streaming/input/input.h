@@ -10,6 +10,14 @@ struct GamepadState {
     SDL_JoystickID jsId;
     short index;
 
+    // Stable per-device identity key (built by GamepadIdentity in
+    // gamepadidentity.h). Unlike the SDL GUID, this can distinguish two
+    // controllers of the same model that report identical VID/PID (e.g.
+    // Bluetooth Xbox controllers on xpadneo), so every part of the app
+    // (player order, sidebar, slot assignment) agrees on which physical
+    // pad is which. Keys are capped at GamepadIdentity::MaxKeyLength.
+    char identityKey[256];
+
 #if !SDL_VERSION_ATLEAST(2, 0, 9)
     SDL_Haptic* haptic;
     int hapticMethod;
@@ -132,6 +140,10 @@ public:
 
     int getAttachedGamepadMask();
 
+    void refreshAttachedGamepads();
+
+    QString getGamepadGuid(int gamepadIndex);
+
     void raiseAllKeys();
 
     void notifyMouseLeave();
@@ -173,6 +185,25 @@ private:
 
     GamepadState*
     findStateForGamepad(SDL_JoystickID id);
+
+    // Picks the player slot (index into m_GamepadState) for a gamepad with the
+    // given identity key and GUID, honouring the user-configured player order,
+    // the sticky slot mapping from a previous connection of the same physical
+    // device, the learned slot bindings persisted from previous sessions and
+    // finally arrival order. takenSlots describes which slots are already
+    // occupied. This is the single source of truth for player assignment:
+    // getAttachedGamepadMask() uses it to compute the mask we send
+    // to the host at launch, and handleControllerDeviceEvent() uses it when a
+    // device actually arrives, so both always agree on who is player 1/2/3/4.
+    // Returns MAX_GAMEPADS if no slot is available.
+    int chooseGamepadSlot(const QString& deviceKey, const QString& guid,
+                          const bool takenSlots[MAX_GAMEPADS]) const;
+
+    // Remembers (and persists) that the controller with the given identity
+    // key was assigned the given slot, so future sessions can restore the
+    // same player index without manual configuration. Does nothing if the
+    // binding is already up to date. Only call from the session thread.
+    void recordSlotBinding(const QString& deviceKey, int slot);
 
     void sendGamepadState(GamepadState* state);
 
@@ -224,6 +255,23 @@ private:
     QString m_OldIgnoreDevices;
     QString m_OldIgnoreDevicesExcept;
     QStringList m_IgnoreDeviceGuids;
+    QStringList m_PlayerOrder;
+    // Identity keys of controllers the user disconnected from the controller
+    // sidebar. They are excluded from slot assignment, so they are never
+    // reported to the host. Checked after the GUID ignore list and after the
+    // identity key has been computed, in the same order in both
+    // getAttachedGamepadMask() and handleControllerDeviceEvent().
+    QStringList m_DisconnectedKeys;
+    // Maps the per-device identity key of an attached gamepad to its slot,
+    // so a physical controller keeps its player index across reconnects even
+    // when several controllers share the same SDL GUID.
+    QMap<QString, int> m_DeviceKeyToSlot;
+    // Learned slot assignments ("identityKey<US>slot") persisted across
+    // sessions by the controller sidebar and the input handler itself, so a
+    // physical controller keeps its player index even after an app restart.
+    // Explicit player order takes precedence over these.
+    QStringList m_SlotBindings;
+    StreamingPreferences* m_Preferences;
     StreamingPreferences::CaptureSysKeysMode m_CaptureSystemKeysMode;
     int m_MouseCursorCapturedVisibilityState;
 

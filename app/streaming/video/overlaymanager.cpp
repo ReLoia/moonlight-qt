@@ -1,6 +1,10 @@
 #include "overlaymanager.h"
 #include "path.h"
 
+#include <QImage>
+#include <QPainter>
+#include <QPolygonF>
+
 using namespace Overlay;
 
 OverlayManager::OverlayManager() :
@@ -14,6 +18,12 @@ OverlayManager::OverlayManager() :
 
     m_Overlays[OverlayType::OverlayStatusUpdate].color = {0xCC, 0x00, 0x00, 0xFF};
     m_Overlays[OverlayType::OverlayStatusUpdate].fontSize = 36;
+
+    m_Overlays[OverlayType::OverlayCursorUI].color = {0xCC, 0x00, 0x00, 0xFF};
+    m_Overlays[OverlayType::OverlayCursorUI].fontSize = 28;
+
+    m_Overlays[OverlayType::OverlayPlayerUI].color = {0x33, 0xCC, 0x66, 0xFF};
+    m_Overlays[OverlayType::OverlayPlayerUI].fontSize = 22;
 
     // While TTF will usually not be initialized here, it is valid for that not to
     // be the case, since Session destruction is deferred and could overlap with
@@ -144,18 +154,29 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
         }
     }
 
+    // Build the new surface based on the overlay type
+    SDL_Surface* newSurface = nullptr;
+    if (m_Overlays[type].enabled) {
+        if (type == OverlayType::OverlayCursorUI) {
+            // Custom-rendered cursor mode indicator
+            newSurface = RenderCursorUiSurface(m_Overlays[type].font,
+                                               m_Overlays[type].text);
+        }
+        else {
+            // The _Wrapped variant is required for line breaks to work
+            newSurface = RenderTextOutlinedWrapped(m_Overlays[type].font,
+                                                   m_Overlays[type].text,
+                                                   m_Overlays[type].color,
+                                                   {0, 0, 0, 255},
+                                                   4,
+                                                   1024);
+        }
+    }
+
     // Exchange the old surface with the new one
     SDL_Surface* oldSurface = (SDL_Surface*)SDL_AtomicSetPtr(
         (void**)&m_Overlays[type].surface,
-        m_Overlays[type].enabled ?
-            // The _Wrapped variant is required for line breaks to work
-            RenderTextOutlinedWrapped(m_Overlays[type].font,
-                                      m_Overlays[type].text,
-                                      m_Overlays[type].color,
-                                      {0, 0, 0, 255},
-                                      4,
-                                      1024)
-            : nullptr);
+        newSurface);
 
     // Notify the renderer
     m_Renderer->notifyOverlayUpdated(type);
@@ -206,6 +227,150 @@ SDL_Surface* OverlayManager::RenderTextOutlinedWrapped(TTF_Font* font, const cha
 
     SDL_FreeSurface(textSurface);
     return outlineSurface;
+}
+
+SDL_Surface* OverlayManager::RenderCursorUiSurface(TTF_Font* font, const char* guid)
+{
+    // Layout: [GUID rectangle][gap][red rounded square with white cursor icon]
+    // If there is no GUID text, only the red cursor square is rendered.
+    const int iconSize = 48;
+    const int radius = 12;
+    const int gap = 8;
+    const int textPad = 14;
+
+    // Red used for the background square and the rectangle border
+    const QColor red(0xCC, 0x00, 0x00);
+
+    QString guidText = guid != nullptr ? QString(guid).left(6) : QString();
+
+    int rectWidth = 0;
+    int textWidth = 0;
+    int textHeight = 0;
+
+    if (font != nullptr && !guidText.isEmpty()) {
+        if (TTF_SizeUTF8(font, guidText.toUtf8(), &textWidth, &textHeight) != 0) {
+            textWidth = 0;
+        }
+        rectWidth = textWidth + textPad * 2;
+    }
+
+    int totalWidth = rectWidth + (rectWidth > 0 ? gap : 0) + iconSize;
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, totalWidth, iconSize,
+                                                          32, SDL_PIXELFORMAT_ARGB8888);
+    if (surface == nullptr) {
+        return nullptr;
+    }
+
+    // Start fully transparent
+    SDL_FillRect(surface, nullptr, 0x00000000);
+
+    if (rectWidth > 0) {
+        // Render the GUID text with SDL_ttf, then blit it into the rectangle
+        SDL_Color white = {0xFF, 0xFF, 0xFF, 0xFF};
+        SDL_Surface* textSurface = TTF_RenderUTF8_Blended(font, guidText.toUtf8(), white);
+        if (textSurface != nullptr) {
+            // Paint the rectangle around the text
+            QImage img((uchar*)surface->pixels, surface->w, surface->h,
+                       surface->pitch, QImage::Format_ARGB32_Premultiplied);
+            QPainter p(&img);
+            p.setRenderHint(QPainter::Antialiasing);
+
+            // GUID rectangle: translucent dark fill with a red border
+            QRectF rect(0, 0, rectWidth, iconSize);
+            p.setPen(QPen(red, 3));
+            p.setBrush(QColor(0, 0, 0, 140));
+            p.drawRoundedRect(rect, 8, 8);
+
+            // Red rounded square at the right of the rectangle
+            QRectF square(rectWidth + gap, 0, iconSize, iconSize);
+            p.setPen(Qt::NoPen);
+            p.setBrush(red);
+            p.drawRoundedRect(square, radius, radius);
+
+            // White cursor arrow icon inside the square
+            QPolygonF arrow({
+                QPointF(0.0, 0.0),     // tip
+                QPointF(0.0, 16.5),    // left edge
+                QPointF(3.6, 12.9),    // notch
+                QPointF(6.2, 18.7),    // tail outer edge
+                QPointF(8.7, 17.6),    // tail bottom
+                QPointF(6.1, 11.8),    // tail inner edge
+                QPointF(11.2, 11.8)    // start of diagonal edge
+            });
+            QRectF arrowBounds = arrow.boundingRect();
+            qreal scale = (iconSize * 0.55) / arrowBounds.height();
+            QPointF offset(
+                (rectWidth + gap) + (iconSize - arrowBounds.width() * scale) / 2.0,
+                (iconSize - arrowBounds.height() * scale) / 2.0);
+
+            p.save();
+            p.translate(offset);
+            p.scale(scale, scale);
+            p.setPen(QPen(QColor(0, 0, 0, 100), 0.6));
+            p.setBrush(Qt::white);
+            p.drawPolygon(arrow);
+            p.restore();
+
+            p.end();
+
+            // Blit the GUID text centered in the rectangle
+            SDL_Rect textDst = {
+                (int)((rectWidth - textSurface->w) / 2),
+                (int)((iconSize - textSurface->h) / 2),
+                textSurface->w,
+                textSurface->h
+            };
+            SDL_BlitSurface(textSurface, nullptr, surface, &textDst);
+            SDL_FreeSurface(textSurface);
+        }
+        else {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "TTF_RenderUTF8_Blended() failed: %s",
+                        TTF_GetError());
+            SDL_FreeSurface(surface);
+            return nullptr;
+        }
+    }
+    else {
+        // Red rounded square with white cursor icon only
+        QImage img((uchar*)surface->pixels, surface->w, surface->h,
+                   surface->pitch, QImage::Format_ARGB32_Premultiplied);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+
+        QRectF square(0, 0, iconSize, iconSize);
+        p.setPen(Qt::NoPen);
+        p.setBrush(red);
+        p.drawRoundedRect(square, radius, radius);
+
+        QPolygonF arrow({
+            QPointF(0.0, 0.0),
+            QPointF(0.0, 16.5),
+            QPointF(3.6, 12.9),
+            QPointF(6.2, 18.7),
+            QPointF(8.7, 17.6),
+            QPointF(6.1, 11.8),
+            QPointF(11.2, 11.8)
+        });
+        QRectF arrowBounds = arrow.boundingRect();
+        qreal scale = (iconSize * 0.55) / arrowBounds.height();
+        QPointF offset(
+            (iconSize - arrowBounds.width() * scale) / 2.0,
+            (iconSize - arrowBounds.height() * scale) / 2.0);
+
+        p.save();
+        p.translate(offset);
+        p.scale(scale, scale);
+        p.setPen(QPen(QColor(0, 0, 0, 100), 0.6));
+        p.setBrush(Qt::white);
+        p.drawPolygon(arrow);
+        p.restore();
+
+        p.end();
+    }
+
+    return surface;
 }
 
 
