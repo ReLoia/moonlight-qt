@@ -1,11 +1,18 @@
 #include "overlaymanager.h"
 #include "path.h"
 
+#include <QCoreApplication>
+#include <QFontMetrics>
 #include <QImage>
 #include <QPainter>
 #include <QPolygonF>
 
 using namespace Overlay;
+
+namespace {
+constexpr int MouseStatusMaxWidth = 564;
+constexpr int MouseMenuHeight = 456;
+}
 
 OverlayManager::OverlayManager() :
     m_Renderer(nullptr),
@@ -18,9 +25,6 @@ OverlayManager::OverlayManager() :
 
     m_Overlays[OverlayType::OverlayStatusUpdate].color = {0xCC, 0x00, 0x00, 0xFF};
     m_Overlays[OverlayType::OverlayStatusUpdate].fontSize = 36;
-
-    m_Overlays[OverlayType::OverlayCursorUI].color = {0xCC, 0x00, 0x00, 0xFF};
-    m_Overlays[OverlayType::OverlayCursorUI].fontSize = 28;
 
     m_Overlays[OverlayType::OverlayPlayerUI].color = {0x33, 0xCC, 0x66, 0xFF};
     m_Overlays[OverlayType::OverlayPlayerUI].fontSize = 22;
@@ -60,7 +64,7 @@ OverlayManager::~OverlayManager()
 
 bool OverlayManager::isOverlayEnabled(OverlayType type)
 {
-    return m_Overlays[type].enabled;
+    return SDL_AtomicGet(&m_Overlays[type].enabled) != 0;
 }
 
 char* OverlayManager::getOverlayText(OverlayType type)
@@ -95,25 +99,22 @@ void OverlayManager::setOverlayTextUpdated(OverlayType type)
 {
     // Only update the overlay state if it's enabled. If it's not enabled,
     // the renderer has already been notified by setOverlayState().
-    if (m_Overlays[type].enabled) {
+    if (isOverlayEnabled(type)) {
         notifyOverlayUpdated(type);
     }
 }
 
 void OverlayManager::setOverlayState(OverlayType type, bool enabled)
 {
-    bool stateChanged = m_Overlays[type].enabled != enabled;
-
-    m_Overlays[type].enabled = enabled;
-
-    if (stateChanged) {
-        if (!enabled) {
-            // Set the text to empty string on disable
-            m_Overlays[type].text[0] = 0;
-        }
-
-        notifyOverlayUpdated(type);
+    if (isOverlayEnabled(type) == enabled) {
+        return;
     }
+
+    SDL_AtomicSet(&m_Overlays[type].enabled, enabled);
+    if (!enabled) {
+        m_Overlays[type].text[0] = 0;
+    }
+    notifyOverlayUpdated(type);
 }
 
 SDL_Color OverlayManager::getOverlayColor(OverlayType type)
@@ -124,6 +125,77 @@ SDL_Color OverlayManager::getOverlayColor(OverlayType type)
 void OverlayManager::setOverlayRenderer(IOverlayRenderer* renderer)
 {
     m_Renderer = renderer;
+    if (m_Renderer != nullptr) {
+        setOverlayTextUpdated(OverlayCursorUI);
+        setOverlayTextUpdated(OverlayMouseMenu);
+        for (int i = OverlayGamepadCursorFirst; i < OverlayMax; i++) {
+            setOverlayTextUpdated(OverlayType(i));
+        }
+    }
+}
+
+void OverlayManager::updateMouseMenu(const QString& controllerName, MouseMenuAction selection, float progress)
+{
+    const QByteArray name = controllerName.toUtf8();
+    if (isOverlayEnabled(OverlayMouseMenu) && m_MouseMenuSelection == selection &&
+            m_MouseMenuProgress == progress && name == getOverlayText(OverlayMouseMenu)) {
+        return;
+    }
+
+    m_MouseMenuSelection = selection;
+    m_MouseMenuProgress = progress;
+    updateOverlayText(OverlayMouseMenu, name.constData());
+    setOverlayState(OverlayMouseMenu, true);
+}
+
+void OverlayManager::updateMouseOverlaySize(SDL_Window* window)
+{
+    int width, height;
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+    SDL_GetWindowSizeInPixels(window, &width, &height);
+#else
+    SDL_GL_GetDrawableSize(window, &width, &height);
+#endif
+    if (width <= 0 || height <= 0 || (m_MouseOverlayViewport.x == width && m_MouseOverlayViewport.y == height)) {
+        return;
+    }
+    m_MouseOverlayViewport = {width, height};
+
+    // Scale for large TVs while fitting the card and drawer into small windows.
+    const qreal scale = qMin(qBound(0.75, height / 1080.0, 3.0),
+                             qMin(qreal(qMax(1, width - 20)) / MouseStatusMaxWidth,
+                                  qreal(qMax(1, height - MouseMenuTopMargin)) / MouseMenuHeight));
+    if (m_MouseOverlayScale != scale) {
+        m_MouseOverlayScale = scale;
+        setOverlayTextUpdated(OverlayCursorUI);
+        setOverlayTextUpdated(OverlayMouseMenu);
+    }
+    for (int i = OverlayGamepadCursorFirst; i < OverlayMax; i++) {
+        setOverlayTextUpdated(OverlayType(i));
+    }
+}
+
+void OverlayManager::updateGamepadCursor(int slot, bool visible, float x, float y)
+{
+    const auto type = OverlayType(OverlayGamepadCursorFirst + slot);
+    if (visible) {
+        // Publish both normalized axes together for the render thread.
+        const uint32_t position = uint32_t(qRound(x * 65535.0f)) << 16 | uint32_t(qRound(y * 65535.0f));
+        if (m_GamepadCursorPositions[slot].exchange(position, std::memory_order_relaxed) != position) {
+            setOverlayTextUpdated(type);
+        }
+    }
+    setOverlayState(type, visible);
+}
+
+SDL_Point OverlayManager::gamepadCursorOrigin(OverlayType type, int viewportWidth, int viewportHeight,
+                                             int cursorWidth, int cursorHeight) const
+{
+    const uint32_t position = m_GamepadCursorPositions[type - OverlayGamepadCursorFirst].load(std::memory_order_relaxed);
+    return {
+        qRound((position >> 16) / 65535.0 * qMax(0, viewportWidth - cursorWidth)),
+        qRound((position & 0xffff) / 65535.0 * qMax(0, viewportHeight - cursorHeight)),
+    };
 }
 
 void OverlayManager::notifyOverlayUpdated(OverlayType type)
@@ -132,8 +204,9 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
         return;
     }
 
-    // Construct the required font to render the overlay
-    if (m_Overlays[type].font == nullptr) {
+    const bool mouseOverlay = type == OverlayCursorUI || type == OverlayMouseMenu || isGamepadCursor(type);
+    // The mouse overlays use Qt's system fonts.
+    if (!mouseOverlay && m_Overlays[type].font == nullptr) {
         if (m_FontData.isEmpty()) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                          "SDL overlay font failed to load");
@@ -156,11 +229,12 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
 
     // Build the new surface based on the overlay type
     SDL_Surface* newSurface = nullptr;
-    if (m_Overlays[type].enabled) {
-        if (type == OverlayType::OverlayCursorUI) {
-            // Custom-rendered cursor mode indicator
-            newSurface = RenderCursorUiSurface(m_Overlays[type].font,
-                                               m_Overlays[type].text);
+    if (isOverlayEnabled(type)) {
+        if (isGamepadCursor(type)) {
+            newSurface = renderGamepadCursor(type - OverlayGamepadCursorFirst);
+        }
+        else if (mouseOverlay) {
+            newSurface = renderMouseOverlay(type);
         }
         else {
             // The _Wrapped variant is required for line breaks to work
@@ -185,6 +259,48 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
     if (oldSurface != nullptr) {
         SDL_FreeSurface(oldSurface);
     }
+}
+
+SDL_Surface* OverlayManager::renderGamepadCursor(int slot)
+{
+    constexpr int width = 65;
+    constexpr int height = 40;
+    const qreal scale = qMax(qreal(0.75), m_MouseOverlayScale);
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, qRound(width * scale), qRound(height * scale),
+                                                          32, SDL_PIXELFORMAT_ARGB8888);
+    if (surface == nullptr) {
+        return nullptr;
+    }
+
+    SDL_FillRect(surface, nullptr, 0);
+    SDL_SetSurfaceBlendMode(surface, SDL_BLENDMODE_BLEND);
+    QImage image(static_cast<uchar*>(surface->pixels), surface->w, surface->h, surface->pitch, QImage::Format_ARGB32);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.scale(scale, scale);
+
+    const QRgb palette[] = {
+        0xffa8d5ff, 0xffffd297, 0xff9ee7bd, 0xffe0b7ff,
+        0xffffb6c8, 0xff9ce7ea, 0xffe8e998, 0xffffbaaa,
+    };
+    const QColor accent = QColor::fromRgb(palette[slot % SDL_arraysize(palette)]);
+    const QColor outline("#17212d");
+    painter.setBrush(accent);
+    painter.setPen(QPen(outline, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPolygon(QPolygonF({
+        QPointF(3, 3), QPointF(28, 24), QPointF(17, 25), QPointF(21, 35),
+        QPointF(14, 38), QPointF(10, 28), QPointF(3, 34),
+    }));
+
+    const QRect badge(28, 7, 35, 27);
+    painter.drawRoundedRect(badge, 9, 9);
+    QFont font;
+    font.setPixelSize(18);
+    font.setWeight(QFont::Bold);
+    painter.setFont(font);
+    painter.setPen(outline);
+    painter.drawText(badge, Qt::AlignCenter, QString::number(slot + 1));
+    return surface;
 }
 
 SDL_Surface* OverlayManager::RenderTextOutlinedWrapped(TTF_Font* font, const char* text, SDL_Color textColor, SDL_Color outlineColor, int outlineWidth, int wrapWidth) {
@@ -229,148 +345,107 @@ SDL_Surface* OverlayManager::RenderTextOutlinedWrapped(TTF_Font* font, const cha
     return outlineSurface;
 }
 
-SDL_Surface* OverlayManager::RenderCursorUiSurface(TTF_Font* font, const char* guid)
+SDL_Surface* OverlayManager::renderMouseOverlay(OverlayType type)
 {
-    // Layout: [GUID rectangle][gap][red rounded square with white cursor icon]
-    // If there is no GUID text, only the red cursor square is rendered.
-    const int iconSize = 48;
-    const int radius = 12;
-    const int gap = 8;
-    const int textPad = 14;
+    const QColor surfaceColor("#20242c");
+    const QColor accentColor("#b6dcff");
+    const QColor textColor("#f3f5f8");
+    const QColor secondaryColor("#c3cad5");
+    const QString name = QString::fromUtf8(m_Overlays[type].text).simplified();
+    QFont titleFont;
+    titleFont.setPixelSize(34);
+    titleFont.setWeight(QFont::DemiBold);
+    QFont nameFont;
+    nameFont.setPixelSize(30);
+    QFont hintFont;
+    hintFont.setPixelSize(20);
 
-    // Red used for the background square and the rectangle border
-    const QColor red(0xCC, 0x00, 0x00);
-
-    QString guidText = guid != nullptr ? QString(guid).left(6) : QString();
-
-    int rectWidth = 0;
-    int textWidth = 0;
-    int textHeight = 0;
-
-    if (font != nullptr && !guidText.isEmpty()) {
-        if (TTF_SizeUTF8(font, guidText.toUtf8(), &textWidth, &textHeight) != 0) {
-            textWidth = 0;
-        }
-        rectWidth = textWidth + textPad * 2;
-    }
-
-    int totalWidth = rectWidth + (rectWidth > 0 ? gap : 0) + iconSize;
-
-    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, totalWidth, iconSize,
+    const bool menu = type == OverlayMouseMenu;
+    const QString title = QCoreApplication::translate("MouseModeOverlay", "Mouse mode");
+    const int width = menu ? 488 : qBound(340, qMax(QFontMetrics(titleFont).horizontalAdvance(title),
+                                                    QFontMetrics(nameFont).horizontalAdvance(name)) + 108,
+                                         MouseStatusMaxWidth);
+    const int height = menu ? MouseMenuHeight : 104;
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, qMax(1, qRound(width * m_MouseOverlayScale)),
+                                                          qMax(1, qRound(height * m_MouseOverlayScale)),
                                                           32, SDL_PIXELFORMAT_ARGB8888);
     if (surface == nullptr) {
         return nullptr;
     }
 
-    // Start fully transparent
-    SDL_FillRect(surface, nullptr, 0x00000000);
+    SDL_FillRect(surface, nullptr, 0);
+    SDL_SetSurfaceBlendMode(surface, SDL_BLENDMODE_BLEND);
+    QImage image(static_cast<uchar*>(surface->pixels), surface->w, surface->h, surface->pitch, QImage::Format_ARGB32);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::TextAntialiasing);
+    painter.scale(m_MouseOverlayScale, m_MouseOverlayScale);
 
-    if (rectWidth > 0) {
-        // Render the GUID text with SDL_ttf, then blit it into the rectangle
-        SDL_Color white = {0xFF, 0xFF, 0xFF, 0xFF};
-        SDL_Surface* textSurface = TTF_RenderUTF8_Blended(font, guidText.toUtf8(), white);
-        if (textSurface != nullptr) {
-            // Paint the rectangle around the text
-            QImage img((uchar*)surface->pixels, surface->w, surface->h,
-                       surface->pitch, QImage::Format_ARGB32_Premultiplied);
-            QPainter p(&img);
-            p.setRenderHint(QPainter::Antialiasing);
+    const auto drawText = [&](const QRect& rect, const QString& text, const QFont& font, const QColor& color) {
+        painter.setFont(font);
+        painter.setPen(color);
+        painter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter,
+                         QFontMetrics(font).elidedText(text, Qt::ElideRight, rect.width()));
+    };
 
-            // GUID rectangle: translucent dark fill with a red border
-            QRectF rect(0, 0, rectWidth, iconSize);
-            p.setPen(QPen(red, 3));
-            p.setBrush(QColor(0, 0, 0, 140));
-            p.drawRoundedRect(rect, 8, 8);
+    if (menu) {
+        // Clip at the left screen edge as the panel eases into view.
+        const float remaining = 1.0f - m_MouseMenuProgress;
+        painter.translate(-qRound(width * remaining * remaining * remaining), 0);
+    }
 
-            // Red rounded square at the right of the rectangle
-            QRectF square(rectWidth + gap, 0, iconSize, iconSize);
-            p.setPen(Qt::NoPen);
-            p.setBrush(red);
-            p.drawRoundedRect(square, radius, radius);
+    painter.setPen(QColor("#3a4351"));
+    painter.setBrush(surfaceColor);
+    painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 20, 20);
 
-            // White cursor arrow icon inside the square
-            QPolygonF arrow({
-                QPointF(0.0, 0.0),     // tip
-                QPointF(0.0, 16.5),    // left edge
-                QPointF(3.6, 12.9),    // notch
-                QPointF(6.2, 18.7),    // tail outer edge
-                QPointF(8.7, 17.6),    // tail bottom
-                QPointF(6.1, 11.8),    // tail inner edge
-                QPointF(11.2, 11.8)    // start of diagonal edge
-            });
-            QRectF arrowBounds = arrow.boundingRect();
-            qreal scale = (iconSize * 0.55) / arrowBounds.height();
-            QPointF offset(
-                (rectWidth + gap) + (iconSize - arrowBounds.width() * scale) / 2.0,
-                (iconSize - arrowBounds.height() * scale) / 2.0);
+    if (menu) {
+        drawText(QRect(24, 19, width - 48, 42), title, titleFont, textColor);
+        drawText(QRect(24, 62, width - 48, 31), name, nameFont, secondaryColor);
+        painter.setPen(QColor("#3a4351"));
+        painter.drawLine(24, 107, width - 24, 107);
 
-            p.save();
-            p.translate(offset);
-            p.scale(scale, scale);
-            p.setPen(QPen(QColor(0, 0, 0, 100), 0.6));
-            p.setBrush(Qt::white);
-            p.drawPolygon(arrow);
-            p.restore();
-
-            p.end();
-
-            // Blit the GUID text centered in the rectangle
-            SDL_Rect textDst = {
-                (int)((rectWidth - textSurface->w) / 2),
-                (int)((iconSize - textSurface->h) / 2),
-                textSurface->w,
-                textSurface->h
-            };
-            SDL_BlitSurface(textSurface, nullptr, surface, &textDst);
-            SDL_FreeSurface(textSurface);
+        const QString actions[MouseMenuActionCount] = {
+            QCoreApplication::translate("MouseModeOverlay", "Back to Moonlight"),
+            QCoreApplication::translate("MouseModeOverlay", "Return to gamepad"),
+            QCoreApplication::translate("MouseModeOverlay", "Send Ctrl+Alt+Delete"),
+            QCoreApplication::translate("MouseModeOverlay", "Send Win+R"),
+        };
+        QFont actionFont = nameFont;
+        actionFont.setWeight(QFont::Medium);
+        for (int i = 0; i < MouseMenuActionCount; ++i) {
+            const QRect row(14, 121 + i * 55, width - 28, 49);
+            const bool selected = i == m_MouseMenuSelection;
+            if (selected) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(accentColor);
+                painter.drawRoundedRect(row, 13, 13);
+            }
+            drawText(row.adjusted(15, 0, -15, 0), actions[i], actionFont,
+                     selected ? QColor("#142d43") : textColor);
         }
-        else {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                        "TTF_RenderUTF8_Blended() failed: %s",
-                        TTF_GetError());
-            SDL_FreeSurface(surface);
-            return nullptr;
-        }
+
+        drawText(QRect(24, 353, width - 48, 24),
+                 QCoreApplication::translate("MouseModeOverlay", "RB / R1    Next window"), hintFont, secondaryColor);
+        drawText(QRect(24, 380, width - 48, 24),
+                 QCoreApplication::translate("MouseModeOverlay", "LB / L1    Previous window"), hintFont, secondaryColor);
+        drawText(QRect(24, 415, width - 48, 24),
+                 QCoreApplication::translate("MouseModeOverlay", "A / Cross  Select     B / Circle  Close"), hintFont, accentColor);
     }
     else {
-        // Red rounded square with white cursor icon only
-        QImage img((uchar*)surface->pixels, surface->w, surface->h,
-                   surface->pitch, QImage::Format_ARGB32_Premultiplied);
-        QPainter p(&img);
-        p.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(accentColor);
+        painter.drawRoundedRect(QRectF(18, 24, 56, 56), 17, 17);
+        painter.setBrush(QColor("#142d43"));
+        painter.save();
+        painter.translate(34, 35);
+        painter.drawPolygon(QPolygonF({
+            QPointF(0, 0), QPointF(24, 22), QPointF(13, 22), QPointF(17, 31),
+            QPointF(11, 34), QPointF(7, 24), QPointF(0, 30),
+        }));
+        painter.restore();
 
-        QRectF square(0, 0, iconSize, iconSize);
-        p.setPen(Qt::NoPen);
-        p.setBrush(red);
-        p.drawRoundedRect(square, radius, radius);
-
-        QPolygonF arrow({
-            QPointF(0.0, 0.0),
-            QPointF(0.0, 16.5),
-            QPointF(3.6, 12.9),
-            QPointF(6.2, 18.7),
-            QPointF(8.7, 17.6),
-            QPointF(6.1, 11.8),
-            QPointF(11.2, 11.8)
-        });
-        QRectF arrowBounds = arrow.boundingRect();
-        qreal scale = (iconSize * 0.55) / arrowBounds.height();
-        QPointF offset(
-            (iconSize - arrowBounds.width() * scale) / 2.0,
-            (iconSize - arrowBounds.height() * scale) / 2.0);
-
-        p.save();
-        p.translate(offset);
-        p.scale(scale, scale);
-        p.setPen(QPen(QColor(0, 0, 0, 100), 0.6));
-        p.setBrush(Qt::white);
-        p.drawPolygon(arrow);
-        p.restore();
-
-        p.end();
+        drawText(QRect(92, 10, width - 108, 44), title, titleFont, textColor);
+        drawText(QRect(92, 53, width - 108, 40), name, nameFont, secondaryColor);
     }
-
     return surface;
 }
-
-

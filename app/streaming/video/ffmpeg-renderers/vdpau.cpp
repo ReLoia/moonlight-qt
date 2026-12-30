@@ -452,10 +452,20 @@ void VDPAURenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             overlayRect.x0 = m_DisplayWidth - newSurface->w - 10;
             overlayRect.y0 = 10;
         }
+        else if (type == Overlay::OverlayMouseMenu) {
+            overlayRect.x0 = 0;
+            overlayRect.y0 = Overlay::MouseMenuTopMargin;
+        }
         else if (type == Overlay::OverlayPlayerUI) {
             // Top center (10 px margin from the top edge)
             overlayRect.x0 = (m_DisplayWidth - newSurface->w) / 2;
             overlayRect.y0 = 10;
+        }
+        else if (Overlay::isGamepadCursor(type)) {
+            const auto origin = Session::get()->getOverlayManager().gamepadCursorOrigin(
+                    type, m_DisplayWidth, m_DisplayHeight, newSurface->w, newSurface->h);
+            overlayRect.x0 = origin.x;
+            overlayRect.y0 = origin.y;
         }
 
         overlayRect.x1 = overlayRect.x0 + newSurface->w;

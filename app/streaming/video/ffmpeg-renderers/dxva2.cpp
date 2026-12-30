@@ -673,10 +673,20 @@ void DXVA2Renderer::notifyOverlayUpdated(Overlay::OverlayType type)
         renderRect.x = m_DisplayWidth - newSurface->w - 20;
         renderRect.y = 10;
     }
+    else if (type == Overlay::OverlayMouseMenu) {
+        renderRect.x = 0;
+        renderRect.y = Overlay::MouseMenuTopMargin;
+    }
     else if (type == Overlay::OverlayPlayerUI) {
         // Top center (10 px margin from the top edge)
         renderRect.x = (m_DisplayWidth - newSurface->w) / 2;
         renderRect.y = 10;
+    }
+    else if (Overlay::isGamepadCursor(type)) {
+        const auto origin = Session::get()->getOverlayManager().gamepadCursorOrigin(
+                type, m_DisplayWidth, m_DisplayHeight, newSurface->w, newSurface->h);
+        renderRect.x = origin.x;
+        renderRect.y = origin.y;
     }
 
     renderRect.w = newSurface->w;

@@ -219,10 +219,20 @@ void EGLRenderer::renderOverlay(Overlay::OverlayType type, int viewportWidth, in
             overlayRect.x = viewportWidth - newSurface->w - 20;
             overlayRect.y = viewportHeight - newSurface->h - 20;
         }
+        else if (type == Overlay::OverlayMouseMenu) {
+            overlayRect.x = 0;
+            overlayRect.y = viewportHeight - newSurface->h - Overlay::MouseMenuTopMargin;
+        }
         else if (type == Overlay::OverlayPlayerUI) {
             // Top center (same top anchoring as the Debug overlay)
             overlayRect.x = (viewportWidth - newSurface->w) / 2;
             overlayRect.y = viewportHeight - newSurface->h;
+        }
+        else if (Overlay::isGamepadCursor(type)) {
+            const auto origin = Session::get()->getOverlayManager().gamepadCursorOrigin(
+                    type, viewportWidth, viewportHeight, newSurface->w, newSurface->h);
+            overlayRect.x = origin.x;
+            overlayRect.y = viewportHeight - newSurface->h - origin.y;
         } else {
             SDL_assert(false);
         }

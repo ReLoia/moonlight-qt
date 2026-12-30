@@ -754,7 +754,7 @@ void VAAPIRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             return;
         }
 
-        SDL_Rect overlayRect;
+        SDL_Rect overlayRect = {};
 
         if (type == Overlay::OverlayStatusUpdate) {
             // Bottom Left
@@ -771,6 +771,10 @@ void VAAPIRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             // 10 px margin from the screen edges)
             overlayRect.x = -(newSurface->w + 10);
             overlayRect.y = 10;
+        }
+        else if (type == Overlay::OverlayMouseMenu) {
+            overlayRect.x = 0;
+            overlayRect.y = Overlay::MouseMenuTopMargin;
         }
         else if (type == Overlay::OverlayPlayerUI) {
             // Top center. The exact X position is computed in renderFrame()
@@ -868,6 +872,12 @@ VAAPIRenderer::renderFrame(AVFrame* frame)
             if (type == Overlay::OverlayPlayerUI) {
                 overlayRect.x = (windowWidth - overlayRect.w) / 2;
                 overlayRect.y = 10;
+            }
+            else if (Overlay::isGamepadCursor(type)) {
+                const auto origin = Session::get()->getOverlayManager().gamepadCursorOrigin(
+                        Overlay::OverlayType(type), windowWidth, windowHeight, overlayRect.w, overlayRect.h);
+                overlayRect.x = origin.x;
+                overlayRect.y = origin.y;
             }
 
             // Negative values are relative to the other side of the window

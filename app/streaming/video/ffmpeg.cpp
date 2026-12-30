@@ -723,11 +723,11 @@ bool FFmpegVideoDecoder::completeInitialization(const AVCodec* decoder, enum AVP
             m_NeedsSpsFixup = false;
         }
 
-        // Tell overlay manager to use this frontend renderer
-        Session::get()->getOverlayManager().setOverlayRenderer(m_FrontendRenderer);
-
         // Allow the renderer to perform final preparations for rendering
         m_FrontendRenderer->prepareToRender();
+
+        // Attaching the renderer can immediately restore live overlays.
+        Session::get()->getOverlayManager().setOverlayRenderer(m_FrontendRenderer);
 
         // Only create the decoder thread when instantiating the decoder for real. It will use APIs from
         // moonlight-common-c that can only be legally called with an established connection.

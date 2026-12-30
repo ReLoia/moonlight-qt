@@ -172,6 +172,11 @@ DrmRenderer::~DrmRenderer()
     // DRM state should be restored by the time we get here
     SDL_assert(!m_DrmStateModified);
 
+    SDL_FreeSurface(m_OverlayScratch);
+    for (auto* surface : m_OverlaySurfaces) {
+        SDL_FreeSurface(surface);
+    }
+
     for (int i = 0; i < k_SwFrameCount; i++) {
         if (m_SwFrame[i].primeFd) {
             close(m_SwFrame[i].primeFd);
@@ -347,7 +352,7 @@ void DrmRenderer::prepareToRender()
                     m_VideoPlaneZpos);
         m_PropSetter.set(*zpos, m_VideoPlaneZpos, false);
     }
-    for (int i = 0; i < Overlay::OverlayMax; i++) {
+    for (int i = 0; i < int(SDL_arraysize(m_OverlayPlanes)); i++) {
         if (auto zpos = m_OverlayPlanes[i].property("zpos")) {
             // This may result in multiple overlays having the same zpos, which
             // means undefined ordering between the planes, but that's fine.
@@ -374,7 +379,7 @@ void DrmRenderer::prepareToRender()
 
     // Enter overlay composition mode if we don't have enough planes to display all the
     // possible overlays we might need, but we have at least one available
-    if (m_OverlayPlanes[0].isValid() && !m_OverlayPlanes[Overlay::OverlayMax - 1].isValid()) {
+    if (m_OverlayPlanes[0].isValid() && !m_OverlayPlanes[SDL_arraysize(m_OverlayPlanes) - 1].isValid()) {
         enterOverlayCompositionMode();
     }
 
@@ -403,7 +408,7 @@ void DrmRenderer::cleanupRenderContext()
 
     // Restore active planes that we took over
     m_PropSetter.restorePlane(m_VideoPlane);
-    for (int i = 0; i < Overlay::OverlayMax; i++) {
+    for (int i = 0; i < int(SDL_arraysize(m_OverlayPlanes)); i++) {
         m_PropSetter.restorePlane(m_OverlayPlanes[i]);
     }
 
@@ -420,7 +425,7 @@ void DrmRenderer::cleanupRenderContext()
     if (auto zpos = m_VideoPlane.property("zpos"); zpos && !zpos->isImmutable()) {
         m_PropSetter.restorePropertyToInitial(*zpos);
     }
-    for (int i = 0; i < Overlay::OverlayMax; i++) {
+    for (int i = 0; i < int(SDL_arraysize(m_OverlayPlanes)); i++) {
         if (auto zpos = m_OverlayPlanes[i].property("zpos"); zpos && !zpos->isImmutable()) {
             m_PropSetter.restorePropertyToInitial(*zpos);
         }
@@ -822,7 +827,7 @@ bool DrmRenderer::initialize(PDECODER_PARAMETERS params)
 
     // Find overlay planes when using the atomic API
     int overlayIndex = 0;
-    for (uint32_t i = 0; i < planeRes->count_planes && overlayIndex < Overlay::OverlayMax && m_PropSetter.isAtomic(); i++) {
+    for (uint32_t i = 0; i < planeRes->count_planes && overlayIndex < int(SDL_arraysize(m_OverlayPlanes)) && m_PropSetter.isAtomic(); i++) {
         drmModePlane* plane = drmModeGetPlane(m_DrmFd, planeRes->planes[i]);
         if (plane != nullptr) {
             // If the plane can't be used on our CRTC, don't consider it further
@@ -917,11 +922,11 @@ bool DrmRenderer::initialize(PDECODER_PARAMETERS params)
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "Unable to find any suitable overlay planes");
     }
-    else if (overlayIndex < Overlay::OverlayMax) {
+    else if (overlayIndex < int(SDL_arraysize(m_OverlayPlanes))) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "Using overlay composition (%d of %d found)",
                     overlayIndex,
-                    Overlay::OverlayMax);
+                    int(SDL_arraysize(m_OverlayPlanes)));
     }
 
     {
@@ -1385,13 +1390,6 @@ void DrmRenderer::enterOverlayCompositionMode()
         return;
     }
 
-    // Turn off all existing overlay planes
-    for (auto &overlay : m_OverlayPlanes) {
-        if (overlay.isValid()) {
-            m_PropSetter.disablePlane(overlay);
-        }
-    }
-
     struct drm_mode_create_dumb createBuf = {};
     uint32_t fbId;
     void* mapping = nullptr;
@@ -1415,6 +1413,25 @@ void DrmRenderer::enterOverlayCompositionMode()
         goto Fail;
     }
 
+    m_OverlayCompositionSurface = SDL_CreateRGBSurfaceWithFormatFrom(mapping,
+                                                                     m_OutputRect.w,
+                                                                     m_OutputRect.h,
+                                                                     32,
+                                                                     createBuf.pitch,
+                                                                     SDL_PIXELFORMAT_ARGB8888);
+    if (!m_OverlayCompositionSurface) {
+        drmModeRmFB(m_DrmFd, fbId);
+        goto Fail;
+    }
+    m_OverlayCompositionSurface->userdata = (void*)createBuf.size;
+    SDL_FillRect(m_OverlayCompositionSurface, nullptr, 0);
+
+    for (auto& plane : m_OverlayPlanes) {
+        if (plane.isValid()) {
+            m_PropSetter.disablePlane(plane);
+        }
+    }
+
     // Configure the overlay plane to cover the entire display
     m_PropSetter.configurePlane(m_OverlayPlanes[0], m_Crtc.objectId(),
                                 0, 0, m_OutputRect.w, m_OutputRect.h,
@@ -1429,17 +1446,9 @@ void DrmRenderer::enterOverlayCompositionMode()
     // flip this plane anymore after this.
     m_PropSetter.flipPlane(m_OverlayPlanes[0], fbId, createBuf.handle);
 
-    // Create an SDL surface that wraps our dumb buffer mapping
-    m_OverlayCompositionSurface = SDL_CreateRGBSurfaceWithFormatFrom(mapping,
-                                                                     m_OutputRect.w,
-                                                                     m_OutputRect.h,
-                                                                     32,
-                                                                     createBuf.pitch,
-                                                                     SDL_PIXELFORMAT_ARGB8888);
-    m_OverlayCompositionSurface->userdata = (void*)createBuf.size;
-
-    // Disable blending to avoid costly reads of possibly WC/UC data
-    SDL_SetSurfaceBlendMode(m_OverlayCompositionSurface, SDL_BLENDMODE_NONE);
+    for (const auto& rect : m_OverlayRects) {
+        repaintOverlayRegion(rect);
+    }
     return;
 
 Fail:
@@ -1452,79 +1461,38 @@ Fail:
     drmIoctl(m_DrmFd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroyBuf);
 }
 
-void DrmRenderer::blitOverlayToCompositionSurface(Overlay::OverlayType type, SDL_Surface* newSurface, SDL_Rect* overlayRect)
+void DrmRenderer::repaintOverlayRegion(const SDL_Rect& dirtyRect)
 {
-    SDL_assert(m_OverlayCompositionSurface);
-
-    if (newSurface && overlayRect) {
-        // Disable blending of the source surface when blitting
-        SDL_SetSurfaceBlendMode(newSurface, SDL_BLENDMODE_NONE);
-
-        // Premultiply alpha in place, so we can blit directly into the composition surface
-        // without having to read anything (which may be very costly due to UC/WC memory)
-        SDL_PremultiplyAlpha(newSurface->w, newSurface->h,
-                             newSurface->format->format, newSurface->pixels, newSurface->pitch,
-                             newSurface->format->format, newSurface->pixels, newSurface->pitch);
-
-        // Compute the union of the current and previous overlay rects. Our draw operation
-        // will need to cover this entire area to ensure the old dirty area is covered.
-        SDL_Rect overlayUnionRect;
-        SDL_UnionRect(overlayRect, &m_OverlayRects[type], &overlayUnionRect);
-
-        // If the new overlay completely covers the old overlay, blit it all at once
-        if (SDL_RectEquals(&overlayUnionRect, overlayRect)) {
-            SDL_BlitSurface(newSurface, nullptr, m_OverlayCompositionSurface, overlayRect);
-        }
-        else {
-            SDL_assert(newSurface->format->format == m_OverlayCompositionSurface->format->format);
-
-            // Draw the surface row-by-row to ensure we clear the dirty area from the previous surface
-            // without causing flickering, which would be noticeable if we cleared the whole area first.
-            for (int y = overlayUnionRect.y; y < overlayUnionRect.y + overlayUnionRect.h; y++) {
-                auto dstPixelRow =
-                    (uint8_t*)m_OverlayCompositionSurface->pixels +
-                    (y * m_OverlayCompositionSurface->pitch);
-                auto bpp = m_OverlayCompositionSurface->format->BytesPerPixel;
-
-                if (y < overlayRect->y || y > overlayRect->y + overlayRect->h) {
-                    // Clear the whole row if the overlay doesn't intersect this row
-                    memset(dstPixelRow + (overlayUnionRect.x * bpp),
-                           0,
-                           overlayUnionRect.w * bpp);
-                }
-                else {
-                    auto srcPixelRow = (uint8_t*)newSurface->pixels + ((y - overlayRect->y) * newSurface->pitch);
-
-                    // Clear columns prior to the intersection
-                    SDL_assert(overlayRect->x >= overlayUnionRect.x);
-                    memset(dstPixelRow + (overlayUnionRect.x * bpp),
-                           0,
-                           (overlayRect->x - overlayUnionRect.x) * bpp);
-
-                    // Copy the overlay into the intersection
-                    memcpy(dstPixelRow + (overlayRect->x * bpp),
-                           srcPixelRow,
-                           overlayRect->w * bpp);
-
-                    // Clear columns after the intersection
-                    SDL_assert(overlayUnionRect.w >= overlayRect->w);
-                    memset(dstPixelRow + ((overlayRect->x + overlayRect->w) * bpp),
-                           0,
-                           (overlayUnionRect.w - overlayRect->w) * bpp);
-                }
-            }
-        }
-
-        // Dirty the modified portion of the plane
-        m_PropSetter.damagePlane(m_OverlayPlanes[0], overlayUnionRect);
+    const SDL_Rect bounds = {0, 0, m_OverlayCompositionSurface->w, m_OverlayCompositionSurface->h};
+    SDL_Rect region;
+    if (!SDL_IntersectRect(&dirtyRect, &bounds, &region)) {
+        return;
     }
-    else {
-        // Clear the pixels where this overlay was drawn before
-        SDL_FillRect(m_OverlayCompositionSurface, &m_OverlayRects[type], 0);
 
-        // Dirty the modified portion of the plane
-        m_PropSetter.damagePlane(m_OverlayPlanes[0], m_OverlayRects[type]);
+    // Blend in normal memory to avoid reading the display buffer. Repainting
+    // every layer in the changed region preserves overlaps when a cursor moves.
+    if (!m_OverlayScratch || m_OverlayScratch->w < region.w || m_OverlayScratch->h < region.h) {
+        SDL_FreeSurface(m_OverlayScratch);
+        m_OverlayScratch = SDL_CreateRGBSurfaceWithFormat(0, region.w, region.h, 32, SDL_PIXELFORMAT_ARGB8888);
+        if (!m_OverlayScratch) {
+            return;
+        }
+        SDL_SetSurfaceBlendMode(m_OverlayScratch, SDL_BLENDMODE_NONE);
     }
+
+    SDL_Rect area = {0, 0, region.w, region.h};
+    SDL_FillRect(m_OverlayScratch, &area, 0);
+    for (int i = 0; i < Overlay::OverlayMax; i++) {
+        SDL_Rect overlap;
+        if (m_OverlaySurfaces[i] && SDL_IntersectRect(&region, &m_OverlayRects[i], &overlap)) {
+            SDL_Rect source = {overlap.x - m_OverlayRects[i].x, overlap.y - m_OverlayRects[i].y, overlap.w, overlap.h};
+            SDL_Rect destination = {overlap.x - region.x, overlap.y - region.y, overlap.w, overlap.h};
+            SDL_BlitSurface(m_OverlaySurfaces[i], &source, m_OverlayScratch, &destination);
+        }
+    }
+
+    SDL_BlitSurface(m_OverlayScratch, &area, m_OverlayCompositionSurface, &region);
+    m_PropSetter.damagePlane(m_OverlayPlanes[0], region);
 }
 
 void DrmRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
@@ -1541,101 +1509,104 @@ void DrmRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
         return;
     }
 
-    // Don't upload if the overlay is disabled
-    if (!Session::get()->getOverlayManager().isOverlayEnabled(type)) {
-        // Turn the overlay plane off when transitioning from enabled to disabled
-        if (m_OverlayRects[type].w || m_OverlayRects[type].h) {
+    auto& overlays = Session::get()->getOverlayManager();
+    const SDL_Rect oldRect = m_OverlayRects[type];
+    if (!overlays.isOverlayEnabled(type)) {
+        if (m_OverlaySurfaces[type]) {
+            SDL_FreeSurface(m_OverlaySurfaces[type]);
+            m_OverlaySurfaces[type] = nullptr;
+            m_OverlayRects[type] = {};
             if (m_OverlayCompositionSurface) {
-                blitOverlayToCompositionSurface(type, nullptr, nullptr);
+                repaintOverlayRegion(oldRect);
             }
-            else if (m_OverlayPlanes[type].isValid()) {
+            else if (!Overlay::isGamepadCursor(type) && m_OverlayPlanes[type].isValid()) {
                 m_PropSetter.disablePlane(m_OverlayPlanes[type]);
             }
-            memset(&m_OverlayRects[type], 0, sizeof(m_OverlayRects[type]));
         }
-
         return;
     }
 
-    // Upload a new overlay surface if needed
-    SDL_Surface* newSurface = Session::get()->getOverlayManager().getUpdatedOverlaySurface(type);
-    if (newSurface != nullptr) {
-        uint32_t dumbBuffer, fbId;
-        SDL_Rect overlayRect;
+    SDL_Surface* newSurface = overlays.getUpdatedOverlaySurface(type);
+    if (!newSurface) {
+        return;
+    }
 
-        if (type == Overlay::OverlayStatusUpdate) {
-            // Bottom Left
-            overlayRect.x = 0;
-            overlayRect.y = m_OutputRect.h - newSurface->h;
-        }
-        else if (type == Overlay::OverlayDebug) {
-            // Top left
-            overlayRect.x = 0;
-            overlayRect.y = 0;
-        }
-        else if (type == Overlay::OverlayCursorUI) {
-            // Top right (20 px margin from the screen edges)
-            overlayRect.x = m_OutputRect.w - newSurface->w - 20;
-            overlayRect.y = 10;
-        }
-        else if (type == Overlay::OverlayPlayerUI) {
-            // Top center (10 px margin from the top edge)
-            overlayRect.x = (m_OutputRect.w - newSurface->w) / 2;
-            overlayRect.y = 10;
-        }
+    const int width = newSurface->w;
+    const int height = newSurface->h;
+    SDL_Rect rect = {0, 0, width, height};
+    const bool cursor = Overlay::isGamepadCursor(type);
+    if (cursor) {
+        const auto origin = overlays.gamepadCursorOrigin(type, m_OutputRect.w, m_OutputRect.h, width, height);
+        rect.x = origin.x;
+        rect.y = origin.y;
 
-        overlayRect.w = newSurface->w;
-        overlayRect.h = newSurface->h;
-
-        // Try to let the display controller composite for us
+        // Moving cursors can overlap each other and the static overlay planes.
+        enterOverlayCompositionMode();
         if (!m_OverlayCompositionSurface) {
-            if (!uploadSurfaceToFb(newSurface, &dumbBuffer, &fbId)) {
+            SDL_FreeSurface(newSurface);
+            return;
+        }
+    }
+    else if (type == Overlay::OverlayStatusUpdate) {
+        rect.y = m_OutputRect.h - height;
+    }
+    else if (type == Overlay::OverlayCursorUI) {
+        rect.x = m_OutputRect.w - width - 20;
+        rect.y = 10;
+    }
+    else if (type == Overlay::OverlayMouseMenu) {
+        rect.y = Overlay::MouseMenuTopMargin;
+    }
+    else if (type == Overlay::OverlayPlayerUI) {
+        rect.x = (m_OutputRect.w - width) / 2;
+        rect.y = 10;
+    }
+
+    if (!m_OverlayCompositionSurface) {
+        uint32_t dumbBuffer, fbId;
+        if (!uploadSurfaceToFb(newSurface, &dumbBuffer, &fbId)) {
+            SDL_FreeSurface(newSurface);
+            return;
+        }
+
+        auto& plane = m_OverlayPlanes[type];
+        if (SDL_RectEquals(&oldRect, &rect) ||
+                m_PropSetter.testPlane(plane, m_Crtc.objectId(), fbId, rect.x, rect.y, width, height,
+                                       0, 0, width << 16, height << 16)) {
+            if (!SDL_RectEquals(&oldRect, &rect)) {
+                m_PropSetter.configurePlane(plane, m_Crtc.objectId(), rect.x, rect.y, width, height,
+                                            0, 0, width << 16, height << 16);
+            }
+            // This takes ownership of both the framebuffer and dumb buffer.
+            m_PropSetter.flipPlane(plane, fbId, dumbBuffer);
+        }
+        else {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Switching to overlay composition mode after commit failure");
+            enterOverlayCompositionMode();
+            drmModeRmFB(m_DrmFd, fbId);
+            struct drm_mode_destroy_dumb destroyBuf = {};
+            destroyBuf.handle = dumbBuffer;
+            drmIoctl(m_DrmFd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroyBuf);
+            if (!m_OverlayCompositionSurface) {
                 SDL_FreeSurface(newSurface);
                 return;
             }
-
-            // If we changed our overlay rect, we need to reconfigure the plane
-            if (memcmp(&m_OverlayRects[type], &overlayRect, sizeof(overlayRect)) != 0) {
-                if (m_PropSetter.testPlane(m_OverlayPlanes[type], m_Crtc.objectId(), fbId,
-                                           overlayRect.x, overlayRect.y, overlayRect.w, overlayRect.h,
-                                           0, 0,
-                                           newSurface->w << 16,
-                                           newSurface->h << 16)) {
-                    m_PropSetter.configurePlane(m_OverlayPlanes[type], m_Crtc.objectId(),
-                                                overlayRect.x, overlayRect.y, overlayRect.w, overlayRect.h,
-                                                0, 0,
-                                                newSurface->w << 16,
-                                                newSurface->h << 16);
-                }
-                else {
-                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                                "Switching to overlay composition mode after commit failure");
-                    enterOverlayCompositionMode();
-
-                    // Free the original uploaded FB and dumb buffer
-                    drmModeRmFB(m_DrmFd, fbId);
-                    struct drm_mode_destroy_dumb destroyBuf = {};
-                    destroyBuf.handle = dumbBuffer;
-                    drmIoctl(m_DrmFd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroyBuf);
-                }
-            }
         }
+    }
 
-        // If we're in overlay composition mode, blit this overlay into the composition surface
-        if (m_OverlayCompositionSurface) {
-            blitOverlayToCompositionSurface(type, newSurface, &overlayRect);
+    SDL_FreeSurface(m_OverlaySurfaces[type]);
+    SDL_SetSurfaceBlendMode(newSurface, SDL_BLENDMODE_BLEND);
+    m_OverlaySurfaces[type] = newSurface;
+    m_OverlayRects[type] = rect;
+    if (m_OverlayCompositionSurface) {
+        SDL_Rect damage = rect;
+        if (SDL_HasIntersection(&oldRect, &rect)) {
+            SDL_UnionRect(&oldRect, &rect, &damage);
         }
         else {
-            // Otherwise queue the plane flip with the new FB
-            //
-            // NB: This takes ownership of the FB and dumb buffer, even on failure
-            m_PropSetter.flipPlane(m_OverlayCompositionSurface ? m_OverlayPlanes[0] : m_OverlayPlanes[type],
-                                   fbId, dumbBuffer);
+            repaintOverlayRegion(oldRect);
         }
-
-        memcpy(&m_OverlayRects[type], &overlayRect, sizeof(overlayRect));
-
-        SDL_FreeSurface(newSurface);
+        repaintOverlayRegion(damage);
     }
 }
 

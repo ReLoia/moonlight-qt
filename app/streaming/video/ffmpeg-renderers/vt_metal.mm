@@ -543,10 +543,21 @@ public:
                     renderRect.x = m_LastDrawableWidth - overlayTexture.width - 10;
                     renderRect.y = m_LastDrawableHeight - overlayTexture.height - 10;
                 }
+                else if (i == Overlay::OverlayMouseMenu) {
+                    renderRect.x = 0;
+                    renderRect.y = m_LastDrawableHeight - overlayTexture.height - Overlay::MouseMenuTopMargin;
+                }
                 else if (i == Overlay::OverlayPlayerUI) {
                     // Top center (same top anchoring as the Debug overlay)
                     renderRect.x = (m_LastDrawableWidth - overlayTexture.width) / 2;
                     renderRect.y = m_LastDrawableHeight - overlayTexture.height;
+                }
+                else if (Overlay::isGamepadCursor(i)) {
+                    const auto origin = Session::get()->getOverlayManager().gamepadCursorOrigin(
+                            Overlay::OverlayType(i), m_LastDrawableWidth, m_LastDrawableHeight,
+                            int(overlayTexture.width), int(overlayTexture.height));
+                    renderRect.x = origin.x;
+                    renderRect.y = m_LastDrawableHeight - overlayTexture.height - origin.y;
                 }
 
                 renderRect.w = overlayTexture.width;

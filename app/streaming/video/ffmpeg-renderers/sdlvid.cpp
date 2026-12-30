@@ -253,12 +253,24 @@ void SdlRenderer::renderOverlay(Overlay::OverlayType type)
                 m_OverlayRects[type].x = viewportRect.w - newSurface->w - 10;
                 m_OverlayRects[type].y = 10;
             }
+            else if (type == Overlay::OverlayMouseMenu) {
+                m_OverlayRects[type].x = 0;
+                m_OverlayRects[type].y = Overlay::MouseMenuTopMargin;
+            }
             else if (type == Overlay::OverlayPlayerUI) {
                 // Top center (10 px margin from the top edge)
                 SDL_Rect viewportRect;
                 SDL_RenderGetViewport(m_Renderer, &viewportRect);
                 m_OverlayRects[type].x = (viewportRect.w - newSurface->w) / 2;
                 m_OverlayRects[type].y = 10;
+            }
+            else if (Overlay::isGamepadCursor(type)) {
+                SDL_Rect viewportRect;
+                SDL_RenderGetViewport(m_Renderer, &viewportRect);
+                const auto origin = Session::get()->getOverlayManager().gamepadCursorOrigin(
+                        type, viewportRect.w, viewportRect.h, newSurface->w, newSurface->h);
+                m_OverlayRects[type].x = origin.x;
+                m_OverlayRects[type].y = origin.y;
             }
 
             m_OverlayRects[type].w = newSurface->w;

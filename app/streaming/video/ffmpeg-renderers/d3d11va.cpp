@@ -1195,12 +1195,22 @@ bool D3D11VARenderer::createOverlayVertexBuffer(Overlay::OverlayType type, int w
     else if (type == Overlay::OverlayCursorUI) {
         // Top right (20 px margin from the screen edges)
         renderRect.x = m_DisplayWidth - width - 20;
-        renderRect.y = 10;
+        renderRect.y = m_DisplayHeight - height - 10;
+    }
+    else if (type == Overlay::OverlayMouseMenu) {
+        renderRect.x = 0;
+        renderRect.y = m_DisplayHeight - height - Overlay::MouseMenuTopMargin;
     }
     else if (type == Overlay::OverlayPlayerUI) {
         // Top center (same top anchoring as the Debug overlay)
         renderRect.x = (m_DisplayWidth - width) / 2;
         renderRect.y = m_DisplayHeight - height;
+    }
+    else if (Overlay::isGamepadCursor(type)) {
+        const auto origin = Session::get()->getOverlayManager().gamepadCursorOrigin(
+                type, m_DisplayWidth, m_DisplayHeight, width, height);
+        renderRect.x = origin.x;
+        renderRect.y = m_DisplayHeight - height - origin.y;
     }
 
     renderRect.w = width;

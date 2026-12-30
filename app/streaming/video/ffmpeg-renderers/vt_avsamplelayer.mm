@@ -45,6 +45,7 @@ public:
           m_VsyncPassed(nullptr)
     {
         SDL_zero(m_OverlayTextFields);
+        SDL_zero(m_OverlayImageViews);
         for (int i = 0; i < Overlay::OverlayMax; i++) {
             m_OverlayUpdateBlocks[i] = dispatch_block_create(DISPATCH_BLOCK_DETACHED, ^{
                 updateOverlayOnMainThread((Overlay::OverlayType)i);
@@ -91,6 +92,8 @@ public:
                 [m_OverlayTextFields[i] removeFromSuperview];
                 [m_OverlayTextFields[i] release];
             }
+            [m_OverlayImageViews[i] removeFromSuperview];
+            [m_OverlayImageViews[i] release];
         }
 
         if (m_StreamView != nullptr) {
@@ -401,6 +404,11 @@ public:
 
     void updateOverlayOnMainThread(Overlay::OverlayType type)
     { @autoreleasepool {
+        if (type == Overlay::OverlayCursorUI || type == Overlay::OverlayMouseMenu || Overlay::isGamepadCursor(type)) {
+            updateMouseOverlayImage(type);
+            return;
+        }
+
         // Lazy initialization for the overlay
         if (m_OverlayTextFields[type] == nullptr) {
             m_OverlayTextFields[type] = [[NSTextField alloc] initWithFrame:m_StreamView.bounds];
@@ -436,6 +444,61 @@ public:
         // Unhide if it's enabled
         [m_OverlayTextFields[type] setHidden: !Session::get()->getOverlayManager().isOverlayEnabled(type)];
     }}
+
+    void updateMouseOverlayImage(Overlay::OverlayType type)
+    {
+        auto& overlay = Session::get()->getOverlayManager();
+        NSImageView*& view = m_OverlayImageViews[type];
+        if (!overlay.isOverlayEnabled(type)) {
+            [view setHidden:YES];
+            return;
+        }
+
+        SDL_Surface* surface = overlay.getUpdatedOverlaySurface(type);
+        if (surface == nullptr) {
+            return;
+        }
+
+        NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc]
+                initWithBitmapDataPlanes:nullptr pixelsWide:surface->w pixelsHigh:surface->h
+                bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                colorSpaceName:NSDeviceRGBColorSpace bitmapFormat:NSBitmapFormatAlphaNonpremultiplied
+                bytesPerRow:surface->w * 4 bitsPerPixel:32];
+        if (bitmap == nil) {
+            SDL_FreeSurface(surface);
+            return;
+        }
+        SDL_ConvertPixels(surface->w, surface->h, surface->format->format, surface->pixels, surface->pitch,
+                          SDL_PIXELFORMAT_RGBA32, [bitmap bitmapData], int([bitmap bytesPerRow]));
+
+        const CGFloat scale = [m_StreamView.window backingScaleFactor];
+        const NSSize size = NSMakeSize(surface->w / scale, surface->h / scale);
+        const NSRect bounds = m_StreamView.bounds;
+        const bool menu = type == Overlay::OverlayMouseMenu;
+        CGFloat x = menu ? 0 : NSWidth(bounds) - size.width - 10 / scale;
+        CGFloat top = (menu ? Overlay::MouseMenuTopMargin : 10) / scale;
+        if (Overlay::isGamepadCursor(type)) {
+            const auto origin = overlay.gamepadCursorOrigin(type, qRound(NSWidth(bounds) * scale),
+                                                            qRound(NSHeight(bounds) * scale), surface->w, surface->h);
+            x = origin.x / scale;
+            top = origin.y / scale;
+        }
+        SDL_FreeSurface(surface);
+        NSImage* image = [[NSImage alloc] initWithSize:size];
+        [image addRepresentation:bitmap];
+        [bitmap release];
+
+        if (view == nil) {
+            view = [[NSImageView alloc] initWithFrame:NSZeroRect];
+            [view setImageScaling:NSImageScaleAxesIndependently];
+            [view setAutoresizingMask:NSViewMinYMargin | (menu ? NSViewMaxXMargin : NSViewMinXMargin)];
+            [m_StreamView addSubview:view];
+        }
+        [view setFrame:NSMakeRect(x, NSHeight(bounds) - size.height - top, size.width, size.height)];
+        [view setImage:image];
+        [view setHidden:NO];
+        [image release];
+    }
 
     virtual void notifyOverlayUpdated(Overlay::OverlayType type) override
     {
@@ -489,6 +552,7 @@ private:
     NSView* m_StreamView;
     dispatch_block_t m_OverlayUpdateBlocks[Overlay::OverlayMax];
     NSTextField* m_OverlayTextFields[Overlay::OverlayMax];
+    NSImageView* m_OverlayImageViews[Overlay::OverlayMax];
     CVDisplayLinkRef m_DisplayLink;
     int m_LastColorSpace;
     CGColorSpaceRef m_ColorSpace;
