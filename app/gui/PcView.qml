@@ -260,6 +260,22 @@ Item {
         easing.type: Easing.OutCubic
     }
 
+    LibraryBackground {}
+
+    Row {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(25, homeColumn.y / 2 - 18)
+        visible: homeColumn.y > 85
+        spacing: 12
+        Image { source: "qrc:/res/moonlight.svg"; sourceSize: Qt.size(38, 38) }
+        Label {
+            text: "Moonlight"
+            font.pixelSize: 28
+            font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+
     // Main vertically-centered column: hosts carousel + settings gear
     ColumnLayout {
         id: homeColumn
@@ -403,13 +419,13 @@ Item {
                                     color: {
                                         if (!model.online) return "#2b2b2b"
                                         if (!model.paired) return "#33404f"
-                                        return "#2f2f2f"
+                                        return hostTile.isCurrent ? "#1e4d68" : "#182d43"
                                     }
                                     border.color: {
                                         if (hostTile.isCurrent && hostFlick.activeFocus) {
                                             if (!model.online) return "#8a8a8a"
                                             if (!model.paired) return "#e0b44c"
-                                            return "#7fb8ff"
+                                            return "#91e2ff"
                                         }
                                         return "#555555"
                                     }
@@ -465,6 +481,7 @@ Item {
 
                                 Label {
                                     id: pcNameText
+                                    maximumLineCount: 2
                                     text: model.name
                                     width: parent.width
                                     anchors.top: avatarCircle.bottom
@@ -474,7 +491,20 @@ Item {
                                     elide: Text.ElideRight
                                     font.pointSize: hostTile.isCurrent ? 22 : 18
                                     font.bold: hostTile.isCurrent
-                                    color: hostTile.isCurrent ? "white" : "#aaaaaa"
+                                    color: hostTile.isCurrent ? "white" : "#abc1d5"
+                                }
+
+                                Label {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    anchors.top: pcNameText.bottom
+                                    anchors.topMargin: 7
+                                    opacity: hostTile.isCurrent ? 1 : 0
+                                    Behavior on opacity { NumberAnimation { duration: 130 } }
+                                    font.pixelSize: 15
+                                    color: model.online && model.paired ? "#83e6c6" : "#bdcde0"
+                                    text: model.statusUnknown ? qsTr("Checking…") :
+                                          !model.online ? qsTr("Offline") :
+                                          model.paired ? qsTr("Ready to stream") : qsTr("Pair this PC")
                                 }
                             }
 
@@ -942,7 +972,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.rightMargin: 16
         anchors.bottomMargin: 8
-        text: "2026.9"
+        text: "2026.10"
         font.pointSize: 8
         color: "#666666"
     }

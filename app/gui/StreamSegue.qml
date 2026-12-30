@@ -200,8 +200,19 @@ Item {
         sourceComponent: Item {}
     }
 
+    LibraryBackground {}
+    LaunchMark {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: stageRow.top
+        anchors.bottomMargin: 24
+        // Never start an animation during session.initialize() and decoder probing.
+        visible: stageSpinner.visible
+    }
+
     Row {
+        id: stageRow
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: 48
         spacing: 5
 
         BusyIndicator {
