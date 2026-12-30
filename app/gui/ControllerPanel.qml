@@ -15,7 +15,8 @@ import StreamingPreferences 1.0
 // up or down in 1 cm steps.
 // Right-clicking an entry (or pressing the Options/Menu key of a focused
 // controller) opens a context menu that can disconnect a controller from
-// the session or forget it entirely.
+// the session, Bluetooth-connect a controller that is switched off, or
+// forget it entirely.
 Item {
     id: controllerPanel
 
@@ -560,7 +561,10 @@ Item {
             nudge(nudgeStep)
         }
         else {
-            returnToView()
+            // Down opens the options menu instead of leaving the panel, so
+            // a TV remote's down/OK key (hwdb/evdev/CEC -> Qt.Key_Down)
+            // reaches the same menu as F15 or the Options button.
+            openEntryMenu(focusIndex)
         }
     }
 
@@ -621,6 +625,19 @@ Item {
     }
 
     // ---- Controller context menu (Options/Menu key or right click) ----
+
+    // Target used to Bluetooth-connect the given entry: the MAC address
+    // when the identity key carries one (the evdev "uniq" attribute of a
+    // Bluetooth pad is its MAC address), otherwise the controller name,
+    // which the Bluetooth dialog matches against the device list.
+    function bluetoothTarget(e) {
+        var key = e.key ? String(e.key) : ""
+        var match = key.match(/(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/)
+        if (match) {
+            return match[0]
+        }
+        return e.name ? String(e.name) : ""
+    }
 
     // Returns the entry the context menu was opened for, or null
     function menuEntry() {
@@ -835,6 +852,24 @@ Item {
             onTriggered: controllerPanel.setEntryDisconnected(entryMenu.entryIndex, false)
         }
 
+        // Bluetooth connect for a saved controller that is not present at
+        // all (switched off or out of range). This is the UI equivalent of
+        // typing "bluetoothctl connect <MAC>" on the command line and
+        // opens the device list so the attempt can be watched.
+        NavigableMenuItem {
+            text: qsTr("Connect")
+            visible: {
+                var e = controllerPanel.menuEntry()
+                return e !== null && !e.connected
+            }
+            onTriggered: {
+                var e = controllerPanel.menuEntry()
+                if (e !== null) {
+                    window.bluetoothDialog.connectToDevice(controllerPanel.bluetoothTarget(e))
+                }
+            }
+        }
+
         NavigableMenuItem {
             text: qsTr("Forget controller")
             visible: {
@@ -846,8 +881,9 @@ Item {
 
         MenuSeparator {}
 
-        // Not a per-entry action: it opens the device list for pads that are
-        // paired but not connected, which never show up as entries at all.
+        // Not a per-entry action: it opens the device list for pads that
+        // are known to BlueZ but not connected, which never show up as
+        // entries at all.
         NavigableMenuItem {
             text: qsTr("Bluetooth devices…")
             onTriggered: window.bluetoothDialog.open()
@@ -1038,6 +1074,13 @@ Item {
                 // same context menu as right-clicking this controller
                 Keys.onHangupPressed: controllerPanel.openEntryMenu(index)
                 Keys.onMenuPressed: controllerPanel.openEntryMenu(index)
+                // TV remotes often report their Options/Menu button as F15
+                Keys.onPressed: {
+                    if (event.key === Qt.Key_F15) {
+                        controllerPanel.openEntryMenu(index)
+                        event.accepted = true
+                    }
+                }
 
                 MouseArea {
                     id: mouseArea
