@@ -1,5 +1,6 @@
 import QtQuick 2.9
 import QtQuick.Controls 2.2
+import QtQuick.Controls.Material 2.2
 import QtQuick.Layouts 1.2
 import QtQuick.Window 2.2
 
@@ -14,74 +15,165 @@ Flickable {
 
     signal languageChanged()
 
-    boundsBehavior: Flickable.OvershootBounds
+    Material.accent: "#77ceff"
+    Material.background: "#152333"
+    boundsBehavior: Flickable.StopAtBounds
+    flickableDirection: Flickable.VerticalFlick
+    contentWidth: width
+    contentHeight: Math.max(settingsColumn1.height, settingsColumn2.y + settingsColumn2.height)
+    property Item lastControl: resolutionComboBox
+    readonly property Item focusTarget: lastControl && lastControl.visible && lastControl.enabled ?
+                                            lastControl : resolutionComboBox
+    property bool editingBitrate: false
+    readonly property bool compact: width < 880
 
-    // No top bar: Esc/Back returns to the previous view
     Keys.onEscapePressed: window.goBack()
     Keys.onBackPressed: window.goBack()
 
-    contentWidth: settingsColumn1.width > settingsColumn2.width ? settingsColumn1.width : settingsColumn2.width
-    contentHeight: settingsColumn1.height > settingsColumn2.height ? settingsColumn1.height : settingsColumn2.height
-
-    ScrollBar.vertical: ScrollBar {
-        anchors {
-            left: parent.right
-            leftMargin: -10
+    Rectangle {
+        parent: settingsPage
+        anchors.fill: parent
+        z: -1
+        color: "#0d1521"
+    }
+    Rectangle {
+        parent: settingsPage
+        width: parent.width
+        height: 72
+        color: "#0d1521"
+        z: 2
+        Label {
+            x: 76
+            anchors.verticalCenter: parent.verticalCenter
+            text: settingsPage.objectName
+            font.pixelSize: 24
+            font.weight: Font.DemiBold
         }
     }
+    Rectangle {
+        parent: settingsPage
+        width: parent.width
+        anchors.bottom: parent.bottom
+        height: 48
+        color: "#101e2e"
+        z: 2
+        Label {
+            anchors.centerIn: parent
+            width: parent.width - 32
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            color: editingBitrate ? "#ffdb93" : "#b8d7f0"
+            font.pixelSize: 15
+            text: editingBitrate ? qsTr("← →  Adjust bitrate     •     A / B  Done") :
+                                  qsTr("↑ ↓  Navigate     •     ← →  Switch column     •     A  Select     •     B  Back")
+        }
+    }
+    ScrollBar.vertical: ScrollBar { }
 
-    function isChildOfFlickable(item) {
-        while (item) {
-            if (item.parent === contentItem) {
-                return true
+    // Follow declaration order within each column, including controls sharing a row.
+    function collect(item, list) {
+        if (!item.visible || !item.enabled) return
+        if (item.settingControl === true) {
+            list.push(item)
+            return
+        }
+        for (var i = 0; i < item.children.length; ++i)
+            collect(item.children[i], list)
+    }
+
+    function navigate(event) {
+        var item = Window.activeFocusItem
+        var key = event.key
+        var accept = key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space
+        if (item === slider && (accept || (editingBitrate && (key === Qt.Key_Escape || key === Qt.Key_Back)))) {
+            if (!event.isAutoRepeat) editingBitrate = !editingBitrate
+            event.accepted = true
+            return
+        }
+        if (editingBitrate && item === slider && (key === Qt.Key_Left || key === Qt.Key_Right)) {
+            event.accepted = false
+            return
+        }
+        if (accept && key !== Qt.Key_Space) {
+            if (!event.isAutoRepeat) {
+                if (item.popup !== undefined) item.popup.open()
+                else if (item === resetBitrateButton) item.clicked()
+                else item.toggle()
             }
-
-            item = item.parent
+            event.accepted = true
+            return
         }
-        return false
+        var horizontal = key === Qt.Key_Left || key === Qt.Key_Right
+        var reverse = key === Qt.Key_Up || key === Qt.Key_Backtab ||
+                      (key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))
+        if (!horizontal && !reverse && key !== Qt.Key_Down && key !== Qt.Key_Tab) {
+            event.accepted = false
+            return
+        }
+        event.accepted = true
+        var left = [], right = []
+        collect(settingsColumn1, left)
+        collect(settingsColumn2, right)
+        var source = left.indexOf(item) >= 0 ? left : right
+        if (!horizontal) {
+            var order = compact ? left.concat(right) : source
+            var next = order.indexOf(item) + (reverse ? -1 : 1)
+            if (next >= 0 && next < order.length)
+                order[next].forceActiveFocus(Qt.TabFocusReason)
+            else if (next < 0)
+                backButton.forceActiveFocus(Qt.BacktabFocusReason)
+            return
+        }
+        var candidates = key === Qt.Key_Left ? left : right
+        if (candidates === source || !candidates.length) return
+        var best = candidates[0], distance = Infinity
+        var y = item.mapToItem(contentItem, 0, item.height / 2).y
+        for (var i = 0; i < candidates.length; ++i) {
+            var candidate = candidates[i]
+            var delta = Math.abs(candidate.mapToItem(contentItem, 0, candidate.height / 2).y - y)
+            if (delta < distance) {
+                distance = delta
+                best = candidate
+            }
+        }
+        best.forceActiveFocus(Qt.TabFocusReason)
     }
 
-    NumberAnimation on contentY {
-        id: autoScrollAnimation
-        duration: 100
+    Rectangle {
+        id: highlight
+        visible: lastControl && lastControl.activeFocus
+        color: "#187ccfff"
+        radius: 10
+        border.width: 2
+        border.color: editingBitrate ? "#ffcf74" : "#80d4ff"
+        z: 1
+    }
+
+    function revealControl() {
+        var item = Window.activeFocusItem
+        if (!item || item.settingControl !== true || !item.visible) return
+        lastControl = item
+        var pos = item.mapToItem(contentItem, 0, 0)
+        highlight.x = pos.x - 4
+        highlight.y = pos.y - 2
+        highlight.width = item.width + 8
+        highlight.height = item.height + 4
+        var target = Math.min(contentY, pos.y - 86)
+        target = Math.max(target, pos.y + item.height + 62 - height)
+        contentY = Math.max(0, Math.min(target, contentHeight - height))
     }
 
     Window.onActiveFocusItemChanged: {
-        var item = Window.activeFocusItem
-        if (item) {
-            // Ignore non-child elements like the toolbar buttons
-            if (!isChildOfFlickable(item)) {
-                return
-            }
-
-            // Map the focus item's position into our content item's coordinate space
-            var pos = item.mapToItem(contentItem, 0, 0)
-
-            // Ensure some extra space is visible around the element we're scrolling to
-            var scrollMargin = height > 100 ? 50 : 0
-
-            if (pos.y - scrollMargin < contentY) {
-                autoScrollAnimation.from = contentY
-                autoScrollAnimation.to = Math.max(pos.y - scrollMargin, 0)
-                autoScrollAnimation.start()
-            }
-            else if (pos.y + item.height + scrollMargin > contentY + height) {
-                autoScrollAnimation.from = contentY
-                autoScrollAnimation.to = Math.min(pos.y + item.height + scrollMargin - height, contentHeight - height)
-                autoScrollAnimation.start()
-            }
-        }
+        if (!slider.activeFocus) editingBitrate = false
+        revealControl()
     }
+    onWidthChanged: Qt.callLater(revealControl)
+    onHeightChanged: Qt.callLater(revealControl)
 
     StackView.onActivated: {
-        // This enables Tab and BackTab based navigation rather than arrow keys.
-        // It is required to shift focus between controls on the settings page.
         SdlGamepadKeyNavigation.setUiNavMode(true)
-
-        // Highlight the first item if a gamepad is connected
-        if (SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
-            resolutionComboBox.forceActiveFocus(Qt.TabFocus)
-        }
+        focusTarget.forceActiveFocus(Qt.TabFocusReason)
+        Qt.callLater(revealControl)
     }
 
     StackView.onDeactivating: {
@@ -98,21 +190,22 @@ Flickable {
     }
 
     Column {
-        padding: 10
+        padding: 16
+        topPadding: 84
+        bottomPadding: 64
         id: settingsColumn1
-        width: settingsPage.width / 2
+        width: settingsPage.width / (compact ? 1 : 2)
         spacing: 15
 
-        GroupBox {
+        SettingsGroup {
             id: basicSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Basic Settings") + "</font>"
+            title: qsTr("Basic Settings")
             font.pointSize: 12
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: 8
 
                 Label {
                     width: parent.width
@@ -126,15 +219,18 @@ Flickable {
                     width: parent.width
                     id: resFPSdesc
                     text: qsTr("Setting values too high for your PC or network connection may cause lag, stuttering, or errors.")
-                    font.pointSize: 9
+                    font.pointSize: 10
+                    color: "#b1c2d5"
                     wrapMode: Text.Wrap
                 }
 
                 Row {
-                    spacing: 5
+                    spacing: 8
                     width: parent.width
 
                     AutoResizingComboBox {
+                        readonly property bool settingControl: true
+                        Keys.onPressed: function(event) { settingsPage.navigate(event) }
                         property int lastIndexValue
 
                         function addDetectedResolution(friendlyNamePrefix, rect) {
@@ -445,6 +541,8 @@ Flickable {
                     }
 
                     AutoResizingComboBox {
+                        readonly property bool settingControl: true
+                        Keys.onPressed: function(event) { settingsPage.navigate(event) }
                         property int lastIndexValue
 
                         function updateBitrateForSelection() {
@@ -682,15 +780,18 @@ Flickable {
                     width: parent.width
                     id: bitrateDesc
                     text: qsTr("Lower the bitrate on slower connections. Raise the bitrate to increase image quality.")
-                    font.pointSize: 9
+                    font.pointSize: 10
+                    color: "#b1c2d5"
                     wrapMode: Text.Wrap
                 }
 
                 Row {
                     width: parent.width
-                    spacing: 5
+                    spacing: 8
 
                     Slider {
+                        readonly property bool settingControl: true
+                        Keys.onPressed: function(event) { settingsPage.navigate(event) }
                         id: slider
 
                         value: StreamingPreferences.bitrateKbps
@@ -718,10 +819,13 @@ Flickable {
                     }
 
                     Button {
+                        readonly property bool settingControl: true
+                        Keys.onPressed: function(event) { settingsPage.navigate(event) }
                         id: resetBitrateButton
                         text: qsTr("Use Default (%1 Mbps)").arg(StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height, StreamingPreferences.fps, StreamingPreferences.enableYUV444) / 1000.0)
                         visible: StreamingPreferences.bitrateKbps !== StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height, StreamingPreferences.fps, StreamingPreferences.enableYUV444)
                         onClicked: {
+                            if (activeFocus) slider.forceActiveFocus(Qt.TabFocusReason)
                             var defaultBitrate = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height, StreamingPreferences.fps, StreamingPreferences.enableYUV444)
                             StreamingPreferences.bitrateKbps = defaultBitrate
                             StreamingPreferences.autoAdjustBitrate = true
@@ -740,6 +844,8 @@ Flickable {
                 }
 
                 AutoResizingComboBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     function createModel() {
                         var model = Qt.createQmlObject('import QtQuick 2.0; ListModel {}', parent, '')
 
@@ -817,10 +923,12 @@ Flickable {
                 }
 
                 Row {
-                    spacing: 5
+                    spacing: 8
                     width: parent.width
 
                     CheckBox {
+                        readonly property bool settingControl: true
+                        Keys.onPressed: function(event) { settingsPage.navigate(event) }
                         id: vsyncCheck
                         hoverEnabled: true
                         text: qsTr("V-Sync")
@@ -837,6 +945,8 @@ Flickable {
                     }
 
                     CheckBox {
+                        readonly property bool settingControl: true
+                        Keys.onPressed: function(event) { settingsPage.navigate(event) }
                         id: framePacingCheck
                         hoverEnabled: true
                         text: qsTr("Frame pacing")
@@ -854,6 +964,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: enableHdr
                     width: parent.width
                     text: qsTr("Enable HDR")
@@ -878,17 +990,16 @@ Flickable {
             }
         }
 
-        GroupBox {
+        SettingsGroup {
 
             id: audioSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Audio Settings") + "</font>"
+            title: qsTr("Audio Settings")
             font.pointSize: 12
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: 8
 
                 Label {
                     width: parent.width
@@ -899,6 +1010,8 @@ Flickable {
                 }
 
                 AutoResizingComboBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     // ignore setting the index at first, and actually set it when the component is loaded
                     Component.onCompleted: {
                         var saved_audio = StreamingPreferences.audioConfig
@@ -938,6 +1051,8 @@ Flickable {
 
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: audioPcCheck
                     width: parent.width
                     text: qsTr("Mute host PC speakers while streaming")
@@ -954,6 +1069,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: muteOnFocusLossCheck
                     width: parent.width
                     text: qsTr("Mute audio stream when Moonlight is not the active window")
@@ -972,18 +1089,19 @@ Flickable {
             }
         }
 
-        GroupBox {
+        SettingsGroup {
             id: hostSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Host Settings") + "</font>"
+            title: qsTr("Host Settings")
             font.pointSize: 12
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: 8
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: optimizeGameSettingsCheck
                     width: parent.width
                     text: qsTr("Optimize game settings for streaming")
@@ -995,6 +1113,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: quitAppAfter
                     width: parent.width
                     text: qsTr("Quit app on host PC after ending stream")
@@ -1012,16 +1132,15 @@ Flickable {
             }
         }
 
-        GroupBox {
+        SettingsGroup {
             id: uiSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("UI Settings") + "</font>"
+            title: qsTr("UI Settings")
             font.pointSize: 12
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: 8
 
                 Label {
                     width: parent.width
@@ -1032,6 +1151,8 @@ Flickable {
                 }
 
                 AutoResizingComboBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     // ignore setting the index at first, and actually set it when the component is loaded
                     Component.onCompleted: {
                         var saved_language = StreamingPreferences.language
@@ -1211,6 +1332,8 @@ Flickable {
                 }
 
                 AutoResizingComboBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     // ignore setting the index at first, and actually set it when the component is loaded
                     Component.onCompleted: {
                         if (!visible) {
@@ -1256,6 +1379,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: connectionWarningsCheck
                     width: parent.width
                     text: qsTr("Show connection quality warnings")
@@ -1267,6 +1392,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: configurationWarningsCheck
                     width: parent.width
                     text: qsTr("Show configuration warnings")
@@ -1278,6 +1405,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     visible: SystemProperties.hasDiscordIntegration
                     id: discordPresenceCheck
                     width: parent.width
@@ -1295,6 +1424,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: keepAwakeCheck
                     width: parent.width
                     text: qsTr("Keep the display awake while streaming")
@@ -1314,25 +1445,29 @@ Flickable {
     }
 
     Column {
-        padding: 10
+        padding: 16
+        topPadding: 84
+        bottomPadding: 64
         rightPadding: 20
-        anchors.left: settingsColumn1.right
+        x: compact ? 0 : settingsColumn1.width
+        y: compact ? settingsColumn1.height - 132 : 0
         id: settingsColumn2
-        width: settingsPage.width / 2
+        width: settingsPage.width / (compact ? 1 : 2)
         spacing: 15
 
-        GroupBox {
+        SettingsGroup {
             id: inputSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Input Settings") + "</font>"
+            title: qsTr("Input Settings")
             font.pointSize: 12
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: 8
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: absoluteMouseCheck
                     hoverEnabled: true
                     width: parent.width
@@ -1352,10 +1487,12 @@ Flickable {
                 }
 
                 Row {
-                    spacing: 5
+                    spacing: 8
                     width: parent.width
 
                     CheckBox {
+                        readonly property bool settingControl: true
+                        Keys.onPressed: function(event) { settingsPage.navigate(event) }
                         id: captureSysKeysCheck
                         hoverEnabled: true
                         text: qsTr("Capture system keyboard shortcuts")
@@ -1371,6 +1508,8 @@ Flickable {
                     }
 
                     AutoResizingComboBox {
+                        readonly property bool settingControl: true
+                        Keys.onPressed: function(event) { settingsPage.navigate(event) }
                         // ignore setting the index at first, and actually set it when the component is loaded
                         Component.onCompleted: {
                             if (!visible) {
@@ -1427,6 +1566,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: absoluteTouchCheck
                     hoverEnabled: true
                     width: parent.width
@@ -1444,6 +1585,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: swapMouseButtonsCheck
                     hoverEnabled: true
                     width: parent.width
@@ -1456,6 +1599,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: reverseScrollButtonsCheck
                     hoverEnabled: true
                     width: parent.width
@@ -1469,18 +1614,19 @@ Flickable {
             }
         }
 
-        GroupBox {
+        SettingsGroup {
             id: gamepadSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Gamepad Settings") + "</font>"
+            title: qsTr("Gamepad Settings")
             font.pointSize: 12
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: 8
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: swapFaceButtonsCheck
                     width: parent.width
                     text: qsTr("Swap A/B and X/Y gamepad buttons")
@@ -1497,6 +1643,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: singleControllerCheck
                     width: parent.width
                     text: qsTr("Force gamepad #1 always connected")
@@ -1514,6 +1662,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: gamepadMouseCheck
                     hoverEnabled: true
                     width: parent.width
@@ -1526,6 +1676,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: backgroundGamepadCheck
                     width: parent.width
                     text: qsTr("Process gamepad input when Moonlight is in the background")
@@ -1544,16 +1696,15 @@ Flickable {
             }
         }
 
-        GroupBox {
+        SettingsGroup {
             id: advancedSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Advanced Settings") + "</font>"
+            title: qsTr("Advanced Settings")
             font.pointSize: 12
 
             Column {
                 anchors.fill: parent
-                spacing: 5
+                spacing: 8
 
                 Label {
                     width: parent.width
@@ -1564,6 +1715,8 @@ Flickable {
                 }
 
                 AutoResizingComboBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     // ignore setting the index at first, and actually set it when the component is loaded
                     Component.onCompleted: {
                         var saved_vds = StreamingPreferences.videoDecoderSelection
@@ -1612,6 +1765,8 @@ Flickable {
                 }
 
                 AutoResizingComboBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     // ignore setting the index at first, and actually set it when the component is loaded
                     Component.onCompleted: {
                         var saved_vcc = StreamingPreferences.videoCodecConfig
@@ -1670,6 +1825,8 @@ Flickable {
                 }
 
                 AutoResizingComboBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     // ignore setting the index at first, and actually set it when the component is loaded
                     Component.onCompleted: {
                         var saved_rs = StreamingPreferences.rendererSelection
@@ -1717,6 +1874,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: enableYUV444
                     width: parent.width
                     text: qsTr("Enable YUV 4:4:4")
@@ -1747,6 +1906,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: unlockBitrate
                     width: parent.width
                     text: qsTr("Unlock bitrate limit (Experimental)")
@@ -1766,6 +1927,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: enableMdns
                     width: parent.width
                     text: qsTr("Automatically find PCs on the local network (Recommended)")
@@ -1787,6 +1950,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: detectNetworkBlocking
                     width: parent.width
                     text: qsTr("Automatically detect blocked connections (Recommended)")
@@ -1798,6 +1963,8 @@ Flickable {
                 }
 
                 CheckBox {
+                    readonly property bool settingControl: true
+                    Keys.onPressed: function(event) { settingsPage.navigate(event) }
                     id: showPerformanceOverlay
                     width: parent.width
                     text: qsTr("Show performance stats while streaming")
