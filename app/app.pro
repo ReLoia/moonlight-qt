@@ -225,6 +225,7 @@ HEADERS += \
     backend/boxartmanager.h \
     backend/richpresencemanager.h \
     cli/commandlineparser.h \
+    clientversion.h \
     cli/listapps.h \
     cli/quitstream.h \
     cli/startstream.h \

@@ -6,14 +6,12 @@ navigation). Notes below are conventions **future AI edits must follow**.
 
 ## Version stamp (required on every edit)
 
-The home screen (PC list, `app/gui/PcView.qml`) shows a version stamp in the
-bottom-right corner:
+The home screen (`app/gui/PcView.qml`) and `moonlight --version` share
+`ClientVersion::Version` in `app/clientversion.h`. Update this constant
+for the fork. Keep `app/version.txt` for the upstream Moonlight Qt version.
 
-```qml
-text: "2026.12"
-```
-
-Format is `2026.N`, where `N` is the edit counter:
+Format is `2026.N`, where `N` is the edit counter. A user-requested patch
+can add a suffix, as in `2026.12.1`. Drop the suffix when incrementing `N`.
 
 - **Bump `N` by 1 every time you make a change to this app** (any file under
   `app/`), and update the history table below in the same edit.
@@ -34,6 +32,7 @@ Format is `2026.N`, where `N` is the edit counter:
 | 2026.10  | Preview launcher play time, launch animation and a reactive home and library |
 | 2026.11  | Integrate upstream 292c58a5 with fork navigation, player assignment, mouse input and overlays on the integration branch. Restore valid upstream version metadata for Qt |
 | 2026.12  | Restore the plain Material background on the home screen, in the launcher library and during stream launch. Use neutral grays for PC icons and settings. Rename the client to re:moonlight while preserving existing profiles |
+| 2026.12.1 | Share the fork version between the home screen and CLI, show the upstream version alongside it, and handle Linux version queries without opening a display |
 
 ## Build / environment
 

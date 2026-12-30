@@ -963,15 +963,13 @@ Item {
         }
     }
 
-    // Build stamp kept by AI assistants. Bump the number on every edit
-    // they make (see AGENTS.md at the repository root), so a screenshot
-    // of the home screen tells which build of this fork is running.
+    // The home screen and --version share the same fork version.
     Label {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.rightMargin: 16
         anchors.bottomMargin: 8
-        text: "2026.12"
+        text: Qt.application.version
         font.pointSize: 8
         color: "#666666"
     }

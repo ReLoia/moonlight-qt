@@ -1,7 +1,7 @@
 #include "commandlineparser.h"
+#include "clientversion.h"
 
 #include <QCommandLineParser>
-#include <QGuiApplication>
 #include <QPair>
 #include <QRegularExpression>
 
@@ -51,7 +51,7 @@ public:
             showInfo(helpText());
         }
         if (isSet("version")) {
-            showInfo(QGuiApplication::applicationDisplayName() + " (Moonlight Qt " + QCoreApplication::applicationVersion() + ")");
+            showInfo(ClientVersion::description());
         }
     }
 

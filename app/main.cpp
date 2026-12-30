@@ -57,6 +57,7 @@
 #include "cli/startstream.h"
 #include "cli/pair.h"
 #include "cli/commandlineparser.h"
+#include "clientversion.h"
 #include "path.h"
 #include "utils.h"
 #include "gui/computermodel.h"
@@ -467,8 +468,15 @@ int main(int argc, char *argv[])
 {
     SDL_SetMainReady();
 
-    // Keep the upstream base version available to the command-line parser
-    QCoreApplication::setApplicationVersion(VERSION_STR);
+#ifdef Q_OS_LINUX
+    // An SSH version query must not take over the TV display through EGLFS.
+    if (argc == 2 && (qstrcmp(argv[1], "--version") == 0 || qstrcmp(argv[1], "-v") == 0)) {
+        puts(qPrintable(ClientVersion::description()));
+        return 0;
+    }
+#endif
+
+    QCoreApplication::setApplicationVersion(QString::fromLatin1(ClientVersion::Version));
 
     // Set these here to allow us to use the default QSettings constructor.
     // These also ensure that our cache directory is named correctly. As such,
@@ -769,9 +777,8 @@ int main(int argc, char *argv[])
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SCALING, "0");
 
     // Keep the QSettings identity above stable when changing the public name.
-    constexpr char displayName[] = "re:moonlight";
-    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_APP_NAME, displayName);
-    SDL_SetHint(SDL_HINT_APP_NAME, displayName);
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_APP_NAME, ClientVersion::DisplayName);
+    SDL_SetHint(SDL_HINT_APP_NAME, ClientVersion::DisplayName);
 
     // SDL will try to lock the mouse cursor on Wayland if it's not visible in order to
     // support applications that assume they can warp the cursor (which isn't possible
@@ -809,7 +816,7 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
-    app.setApplicationDisplayName(QString::fromLatin1(displayName));
+    app.setApplicationDisplayName(QString::fromLatin1(ClientVersion::DisplayName));
 
 #ifdef Q_OS_DARWIN
     // macOS defaults "Keyboard navigation" to text fields and lists only, which
