@@ -46,7 +46,7 @@ jobs:
           Maintainer: $GITHUB_REPOSITORY_OWNER <$GITHUB_REPOSITORY_OWNER@users.noreply.github.com>
           Depends: $deps, libqt6svg6, qt6-qpa-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-templates, qml6-module-qtquick-layouts, qml6-module-qtqml-workerscript
           Recommends: bluez, qt6-wayland
-          Description: Moonlight game streaming client with controller navigation
+          Description: re:moonlight game streaming client with controller navigation
           CONTROL
           dpkg-deb --root-owner-group --build pkg moonlight-linux-arm64-bookworm.deb
           apt-get -s install ./moonlight-linux-arm64-bookworm.deb

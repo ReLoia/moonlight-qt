@@ -4,7 +4,7 @@
 #include "backend/computermanager.h"
 #include "backend/computerseeker.h"
 
-#include <QCoreApplication>
+#include <QGuiApplication>
 
 #include <exception>
 #include <stdio.h>
@@ -110,6 +110,7 @@ public:
                     m_State = StateFailure;
                     fprintf(stderr, "%s\n", qPrintable(QObject::tr("Computer %1 has not been paired. "
                                             "Please open Moonlight to pair before retrieving games list.")
+                                            .replace("Moonlight", QGuiApplication::applicationDisplayName())
                                             .arg(event.computer->name)));
 
                     QCoreApplication::exit(-1);

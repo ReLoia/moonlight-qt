@@ -1,7 +1,7 @@
 #include "overlaymanager.h"
 #include "path.h"
 
-#include <QCoreApplication>
+#include <QGuiApplication>
 #include <QFontMetrics>
 #include <QImage>
 #include <QPainter>
@@ -429,7 +429,7 @@ SDL_Surface* OverlayManager::renderMouseOverlay(OverlayType type)
             isOverlayEnabled(OverlayDebug) ?
                 QCoreApplication::translate("MouseModeOverlay", "Hide debug stats") :
                 QCoreApplication::translate("MouseModeOverlay", "Show debug stats"),
-            QCoreApplication::translate("MouseModeOverlay", "Back to Moonlight"),
+            QCoreApplication::translate("MouseModeOverlay", "Back to %1").arg(QGuiApplication::applicationDisplayName()),
         };
         QFont actionFont;
         actionFont.setPixelSize(19);

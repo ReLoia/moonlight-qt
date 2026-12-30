@@ -1,24 +1,19 @@
-# Moonlight PC
+# re:moonlight
 
-[Moonlight PC](https://moonlight-stream.org) is an open source PC client for NVIDIA GameStream and [Sunshine](https://github.com/LizardByte/Sunshine).
+**re:moonlight** is a fork of [Moonlight Qt](https://github.com/moonlight-stream/moonlight-qt) for playing PC games on a TV with a controller or remote. It streams from [Sunshine](https://github.com/LizardByte/Sunshine) or NVIDIA GameStream.
 
-Moonlight also has mobile versions for [Android](https://github.com/moonlight-stream/moonlight-android) and [iOS](https://github.com/moonlight-stream/moonlight-ios).
+[Download the latest release](https://github.com/ReLoia/moonlight-qt/releases/latest)
 
-You can follow development on our [Discord server](https://moonlight-stream.org/discord) and help translate Moonlight into your language on [Weblate](https://hosted.weblate.org/projects/moonlight/moonlight-qt/).
+## Using re:moonlight on a TV
 
- [![Build](https://img.shields.io/github/actions/workflow/status/moonlight-stream/moonlight-qt/build.yml?branch=master)](https://github.com/moonlight-stream/moonlight-qt/actions/workflows/build.yml?query=branch%3Amaster)
- [![Downloads](https://img.shields.io/github/downloads/moonlight-stream/moonlight-qt/total)](https://github.com/moonlight-stream/moonlight-qt/releases)
- [![Translation Status](https://hosted.weblate.org/widgets/moonlight/-/moonlight-qt/svg-badge.svg)](https://hosted.weblate.org/projects/moonlight/moonlight-qt/)
+- Browse PCs and games in horizontal carousels and see play time for each launcher.
+- Reorder players, identify PlayStation controllers and manage Bluetooth connections from the couch.
+- Navigate settings with the D-pad or a mapped HDMI-CEC remote. Press A to change a setting and B to go back.
+- Hold Start or Options for mouse mode. Press Guide to open shortcuts and toggle stream statistics.
 
-# What this fork changes:
-It is a personal fork that enhances UI and has some personal changes.
- - Made the UI much better looking by:
- - removing the top bar and unnecessary stuff
- - centered hosts and games
- - Made the UX better by upgrading how it works with the controller and HDMI CEC mapped remotes (via hwdb)
- - removed unnecessary stuff
+The Linux executable is still `moonlight`. Existing settings and pairings use the same profile as earlier builds.
 
-## Features
+## Streaming features
  - Hardware accelerated video decoding on Windows, Mac, and Linux
  - H.264, HEVC, and AV1 codec support (AV1 requires Sunshine and a supported host GPU)
  - YUV 4:4:4 support (Sunshine only)
@@ -48,7 +43,7 @@ for different architectures, which handle building deps and extra linking for yo
 
 ### Build Setup Steps
 1. Install the latest Qt SDK (and optionally, the Qt Creator IDE) from https://www.qt.io/download
-    * You can install Qt via Homebrew on macOS, but you will need to use `brew install qt --with-debug` to be able to create debug builds of Moonlight.
+    * You can install Qt via Homebrew on macOS, but you will need to use `brew install qt --with-debug` to be able to create debug builds of re:moonlight.
     * You may also use your Linux distro's package manager for the Qt SDK as long as the packages are Qt 5.12 or later.
     * This step is not required for building on Steam Link, because the Steam Link SDK includes Qt 5.14.
 2. Download submodules and dependencies
@@ -71,4 +66,4 @@ for different architectures, which handle building deps and extra linking for yo
 2. Write code
 3. Send Pull Requests
 
-Check out our [website](https://moonlight-stream.org) for project links and information.
+See the [Moonlight project](https://moonlight-stream.org) for upstream documentation and clients for other platforms.

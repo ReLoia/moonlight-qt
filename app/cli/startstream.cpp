@@ -3,6 +3,7 @@
 #include "backend/computerseeker.h"
 #include "streaming/session.h"
 
+#include <QGuiApplication>
 #include <QPointer>
 #include <QTimer>
 
@@ -141,6 +142,7 @@ public:
                     m_State = StateFailure;
                     QString msg = QObject::tr("Computer %1 has not been paired. "
                                               "Please open Moonlight to pair before streaming.")
+                            .replace("Moonlight", QGuiApplication::applicationDisplayName())
                             .arg(event.computer->name);
                     emit q->failed(msg);
                 }

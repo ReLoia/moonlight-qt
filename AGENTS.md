@@ -1,6 +1,6 @@
 # AGENTS.md — notes for AI assistants
 
-This repository is a fork of moonlight-qt with extra local features
+re:moonlight is a fork of moonlight-qt with extra local features
 (gamepad player-order sidebar, Bluetooth device dialog, TV-remote friendly
 navigation). Notes below are conventions **future AI edits must follow**.
 
@@ -33,7 +33,7 @@ Format is `2026.N`, where `N` is the edit counter:
 | 2026.9  | Keep the focus ring aligned when the bitrate reset button appears |
 | 2026.10  | Preview launcher play time, launch animation and a reactive home and library |
 | 2026.11  | Integrate upstream 292c58a5 with fork navigation, player assignment, mouse input and overlays on the integration branch. Restore valid upstream version metadata for Qt |
-| 2026.12  | Restore the plain Material background on the home screen, in the launcher library and during stream launch. Use neutral grays for PC icons and settings |
+| 2026.12  | Restore the plain Material background on the home screen, in the launcher library and during stream launch. Use neutral grays for PC icons and settings. Rename the client to re:moonlight while preserving existing profiles |
 
 ## Build / environment
 

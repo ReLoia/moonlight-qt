@@ -867,7 +867,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
     qInfo() << "Server GFE version:" << gfeVersion;
 
     if (!isSupportedServerVersion) {
-        emit displayLaunchError(tr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(computerName));
+        emit displayLaunchError(tr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").replace("Moonlight", QGuiApplication::applicationDisplayName()).arg(computerName));
         return false;
     }
 
@@ -2078,7 +2078,7 @@ void Session::exec()
 #ifdef Q_OS_DARWIN
     std::string windowName = computerName.toStdString();
 #else
-    std::string windowName = QString(computerName + " - Moonlight").toStdString();
+    std::string windowName = (computerName + " - " + QGuiApplication::applicationDisplayName()).toStdString();
 #endif
 
     m_Window = SDL_CreateWindow(windowName.c_str(),

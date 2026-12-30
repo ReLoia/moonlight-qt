@@ -467,7 +467,7 @@ int main(int argc, char *argv[])
 {
     SDL_SetMainReady();
 
-    // Set the app version for the QCommandLineParser's showVersion() command
+    // Keep the upstream base version available to the command-line parser
     QCoreApplication::setApplicationVersion(VERSION_STR);
 
     // Set these here to allow us to use the default QSettings constructor.
@@ -768,11 +768,10 @@ int main(int argc, char *argv[])
     // the mouse motion exactly how it was given to us.
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SCALING, "0");
 
-    // Set our app name for SDL to use with PulseAudio and PipeWire. This matches what we
-    // provide as our app name to libsoundio too. On SDL 2.0.18+, SDL_APP_NAME is also used
-    // for screensaver inhibitor reporting.
-    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_APP_NAME, "Moonlight");
-    SDL_SetHint(SDL_HINT_APP_NAME, "Moonlight");
+    // Keep the QSettings identity above stable when changing the public name.
+    constexpr char displayName[] = "re:moonlight";
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_APP_NAME, displayName);
+    SDL_SetHint(SDL_HINT_APP_NAME, displayName);
 
     // SDL will try to lock the mouse cursor on Wayland if it's not visible in order to
     // support applications that assume they can warp the cursor (which isn't possible
@@ -810,6 +809,7 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
+    app.setApplicationDisplayName(QString::fromLatin1(displayName));
 
 #ifdef Q_OS_DARWIN
     // macOS defaults "Keyboard navigation" to text fields and lists only, which
