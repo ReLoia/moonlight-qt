@@ -4,7 +4,7 @@ A TV-friendly fork of [Moonlight Qt](https://github.com/moonlight-stream/moonlig
 
 I wanted to pick a game, swap player order and reconnect a controller without getting up to find a keyboard. So I made this fork with a lot of help from AI. **Expect some AI slop.** This is a personal project, and the living room is the test lab.
 
-[Download the latest ARM64 package](https://github.com/ReLoia/moonlight-qt/releases/latest/download/moonlight-linux-arm64-bookworm.deb) · [Release notes](https://github.com/ReLoia/moonlight-qt/releases/latest)
+**Linux ARM64** · [Trixie](https://github.com/ReLoia/moonlight-qt/releases/latest/download/moonlight-linux-arm64-trixie.deb) · [Bookworm](https://github.com/ReLoia/moonlight-qt/releases/latest/download/moonlight-linux-arm64-bookworm.deb) · [Release notes](https://github.com/ReLoia/moonlight-qt/releases/latest)
 
 | Pick a PC | Pick a game |
 | :---: | :---: |
@@ -37,23 +37,24 @@ The menu lets you toggle stream stats, send **Ctrl+Alt+Delete** or **Win+R**, or
 
 <br clear="right">
 
-## Install on Raspberry Pi OS Bookworm (64-bit)
+## Install on Raspberry Pi OS (64-bit)
 
-1. Set up [Sunshine](https://github.com/LizardByte/Sunshine) on your gaming PC.
-2. On the Pi, download the [ARM64 package](https://github.com/ReLoia/moonlight-qt/releases/latest/download/moonlight-linux-arm64-bookworm.deb). Open a terminal in the download folder and run the commands below.
+Set up [Sunshine](https://github.com/LizardByte/Sunshine) on your gaming PC. Check the OS on the Pi with `grep VERSION_CODENAME /etc/os-release`. Download the matching package and open a terminal in the download folder.
 
-   ```sh
-   sudo apt install ./moonlight-linux-arm64-bookworm.deb
-   moonlight
-   ```
+| OS | ARM64 download | Install |
+| --- | --- | --- |
+| Debian 13 / Raspberry Pi OS Trixie | [moonlight-linux-arm64-trixie.deb](https://github.com/ReLoia/moonlight-qt/releases/latest/download/moonlight-linux-arm64-trixie.deb) | `sudo apt install ./moonlight-linux-arm64-trixie.deb` |
+| Debian 12 / Raspberry Pi OS Bookworm | [moonlight-linux-arm64-bookworm.deb](https://github.com/ReLoia/moonlight-qt/releases/latest/download/moonlight-linux-arm64-bookworm.deb) | `sudo apt install ./moonlight-linux-arm64-bookworm.deb` |
 
-3. Select your PC and enter the pairing PIN in Sunshine. Pick a game or launcher to start streaming.
+Launch **re:moonlight** from the desktop menu or run `moonlight`.
+
+Select your PC and enter the pairing PIN in Sunshine. Pick a game or launcher to start streaming.
 
 Upgrading from an earlier build? The package is still `moonlight-qt`, the command is still `moonlight`, and the app uses the same profile for settings and pairings.
 
 ## Build from source on Linux
 
-Install the Qt 6 and native development packages listed in the [Bookworm build workflow](.github/workflows/release-arm64.yml), then run the following commands.
+Install the Qt 6 and native development packages listed in the [ARM64 build workflow](.github/workflows/release-arm64.yml), then run the following commands.
 
 ```sh
 git clone --recurse-submodules https://github.com/ReLoia/moonlight-qt.git
