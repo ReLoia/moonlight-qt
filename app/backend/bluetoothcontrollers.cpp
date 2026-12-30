@@ -6,6 +6,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <memory>
 
 namespace {
     // Reading the device list and its state is local work. Connecting can make

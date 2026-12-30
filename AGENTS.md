@@ -33,6 +33,7 @@ can add a suffix, as in `2026.12.1`. Drop the suffix when incrementing `N`.
 | 2026.11  | Integrate upstream 292c58a5 with fork navigation, player assignment, mouse input and overlays on the integration branch. Restore valid upstream version metadata for Qt |
 | 2026.12  | Restore the plain Material background on the home screen, in the launcher library and during stream launch. Use neutral grays for PC icons and settings. Rename the client to re:moonlight while preserving existing profiles |
 | 2026.12.1 | Share the fork version between the home screen and CLI, show the upstream version alongside it, and handle Linux version queries without opening a display |
+| 2026.12.2 | Fix Steam Link and macOS compilation, add the AppImage icon and standardize build artifact names |
 
 ## Build / environment
 

@@ -694,11 +694,6 @@ public:
                     renderRect.x = 0;
                     renderRect.y = m_LastDrawableHeight - (int)overlayTexture.height;
                 }
-                else {
-                    SDL_assert(false);
-                    [overlayTexture release];
-                    continue;
-                }
                 else if (i == Overlay::OverlayCursorUI) {
                     // Top right (10 px margin from the screen edges)
                     renderRect.x = m_LastDrawableWidth - overlayTexture.width - 10;
@@ -719,6 +714,11 @@ public:
                             int(overlayTexture.width), int(overlayTexture.height));
                     renderRect.x = origin.x;
                     renderRect.y = m_LastDrawableHeight - overlayTexture.height - origin.y;
+                }
+                else {
+                    SDL_assert(false);
+                    [overlayTexture release];
+                    continue;
                 }
 
                 renderRect.w = overlayTexture.width;

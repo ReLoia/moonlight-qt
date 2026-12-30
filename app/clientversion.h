@@ -4,7 +4,7 @@
 
 namespace ClientVersion {
 inline constexpr char DisplayName[] = "re:moonlight";
-inline constexpr char Version[] = "2026.12.1";
+inline constexpr char Version[] = "2026.12.2";
 
 inline QString description()
 {
