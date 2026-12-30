@@ -22,6 +22,12 @@ Item {
     // Allows the controller sidebar to be reached by navigating left from here
     property bool sidebarEligible: true
 
+    function focusLastTile() {
+        selectedIndex = Math.max(0, tileCount - 1)
+        centerOn(selectedIndex, false)
+        focusTarget.forceActiveFocus(Qt.TabFocusReason)
+    }
+
     id: pcRoot
     focus: true
     activeFocusOnTab: true
@@ -302,7 +308,12 @@ Item {
                         moveSelection(-1)
                     }
                 }
-                Keys.onRightPressed: moveSelection(1)
+                Keys.onRightPressed: {
+                    if (selectedIndex === tileCount - 1 && controllerPanel.canOpen)
+                        controllerPanel.focusPanel(true)
+                    else
+                        moveSelection(1)
+                }
                 Keys.onDownPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
                 Keys.onTabPressed: {
                     if (controllerPanel.canOpen) {
@@ -931,7 +942,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.rightMargin: 16
         anchors.bottomMargin: 8
-        text: "2026.6"
+        text: "2026.7"
         font.pointSize: 8
         color: "#666666"
     }

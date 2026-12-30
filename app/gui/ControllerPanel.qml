@@ -41,7 +41,8 @@ Item {
     property bool menuOpen: false
 
     // Persisted vertical offset of the logo row above the bottom edge
-    property int logoOffset: StreamingPreferences.gamepadLogoOffset
+    property int logoOffset: 0
+    Component.onCompleted: logoOffset = StreamingPreferences.gamepadLogoOffset
 
     // 1 cm in pixels, DPI-aware
     readonly property int nudgeStep: Math.max(8, Math.round(Screen.pixelsPerMeter * 0.01))
@@ -67,8 +68,6 @@ Item {
             persistOffsetTimer.restart()
         }
     }
-
-    Component.onCompleted: refresh()
 
     // Poll for controllers being plugged in or unplugged while the UI is visible
     Timer {
@@ -387,7 +386,7 @@ Item {
     property int lastHoveredIndex: -1
     property bool inMoveMode: false
 
-    function focusPanel() {
+    function focusPanel(first) {
         refresh()
         if (entries.length === 0) {
             return
@@ -395,7 +394,7 @@ Item {
         opened = true
         moveIndex = -1
         positionMode = false
-        focusIndex = Math.max(0, Math.min(focusIndex, entries.length - 1))
+        focusIndex = first ? 0 : Math.max(0, Math.min(focusIndex, entries.length - 1))
         lastHoveredIndex = -1
         internalFocus = true
         refocus()
@@ -573,7 +572,13 @@ Item {
             moveEntry(-1)
         }
         else {
-            focusEntry(-1)
+            if (focusIndex === 0 && !positionMode && stackView.currentItem && stackView.currentItem.focusLastTile) {
+                closePanel()
+                stackView.currentItem.focusLastTile()
+            }
+            else {
+                focusEntry(-1)
+            }
         }
     }
 
@@ -991,6 +996,10 @@ Item {
                 property bool isConnected: modelData.connected
                 property bool isDisconnected: modelData.disconnected
                 property string controllerName: modelData.name
+                // SDL_GameControllerType values for PS3, PS4 and PS5, including saved pads.
+                readonly property bool playStation: [3, 4, 7].indexOf(modelData.type) >= 0 ||
+                    /dualsense|dualshock|playstation|\bps[345]\b/i.test(controllerName) ||
+                    /^.{8}4c05/i.test(modelData.guid)
                 property bool selected: controllerPanel.moveIndex === index
 
                 opacity: isDisconnected ? 0.4 : (isConnected ? 1.0 : 0.65)
@@ -1015,7 +1024,7 @@ Item {
                     anchors.centerIn: parent
                     width: 58
                     height: 58
-                    source: "qrc:/res/xbox360_guide_base.svg"
+                    source: entry.playStation ? "qrc:/res/ps_pad.svg" : "qrc:/res/xbox360_guide_base.svg"
                     sourceSize.width: 58
                     sourceSize.height: 58
                 }
@@ -1026,10 +1035,21 @@ Item {
                     anchors.centerIn: parent
                     width: 58
                     height: 58
-                    visible: entry.isConnected && !entry.isDisconnected
+                    visible: !entry.playStation && entry.isConnected && !entry.isDisconnected
                     source: controllerPanel.quadrantSource(index + 1)
                     sourceSize.width: 58
                     sourceSize.height: 58
+                }
+
+                Label {
+                    visible: entry.playStation && entry.isConnected && !entry.isDisconnected
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 6
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: "#91cfff"
+                    text: "P" + (index + 1)
                 }
 
                 // Active player indicator (player 1) - shows which controller is controlling the UI

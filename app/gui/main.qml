@@ -23,7 +23,56 @@ ApplicationWindow {
     width: 1280
     height: 600
 
-    // This function runs prior to creation of the initial StackView item
+    property bool starting: runConfigChecks
+    // Let Qt present a frame before SDL enumerates devices or the host model starts.
+    onFrameSwapped: {
+        if (starting)
+            Qt.callLater(startHome)
+    }
+
+    function startHome() {
+        if (!starting) return
+        doEarlyInit()
+        stackView.push(initialView)
+        starting = false
+        if (visible && active && !pollingActive) {
+            ComputerManager.startPolling()
+            pollingActive = true
+        }
+        Qt.callLater(checkConfiguration)
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 200
+        active: window.starting
+        sourceComponent: Rectangle {
+            color: "#101722"
+            Column {
+                anchors.centerIn: parent
+                spacing: 16
+                Image {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    source: "qrc:/res/moonlight.svg"
+                    sourceSize: Qt.size(88, 88)
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    color: "#f4f8ff"
+                    font.pixelSize: 26
+                    font.weight: Font.DemiBold
+                    text: "Moonlight"
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    color: "#9cb7d4"
+                    font.pixelSize: 16
+                    text: qsTr("Starting…")
+                }
+            }
+        }
+    }
+
     function doEarlyInit() {
         // Override the background color to Material 2 colors for Qt 6.5+
         // in order to improve contrast between GFE's placeholder box art
@@ -33,6 +82,8 @@ ApplicationWindow {
         }
 
         SdlGamepadKeyNavigation.enable()
+        controllerPanel.refresh()
+        AutoUpdateChecker.start()
     }
 
     Component.onCompleted: {
@@ -50,7 +101,9 @@ ApplicationWindow {
         } else {
             window.showFullScreen()
         }
+    }
 
+    function checkConfiguration() {
         // Display any modal dialogs for configuration warnings
         if (runConfigChecks) {
             if (SystemProperties.isWow64) {
@@ -109,6 +162,7 @@ ApplicationWindow {
 
     function openSettingsView()
     {
+        if (starting) return
         var existingItem = stackView.find(function(item, index) {
             return item.objectName === qsTr("Settings")
         })
@@ -134,8 +188,10 @@ ApplicationWindow {
         Component.onCompleted: {
             // Perform our early initialization before constructing
             // the initial view and pushing it to the StackView
-            doEarlyInit()
-            push(initialView)
+            if (!window.starting) {
+                doEarlyInit()
+                push(initialView)
+            }
         }
 
         onCurrentItemChanged: {
@@ -229,6 +285,8 @@ ApplicationWindow {
             }
         }
 
+        Keys.onUpPressed: focusCurrentView(Qt.BacktabFocusReason)
+        Keys.onRightPressed: focusCurrentView(Qt.TabFocusReason)
         Keys.onDownPressed: {
             focusCurrentView(Qt.TabFocusReason)
         }
@@ -340,7 +398,6 @@ ApplicationWindow {
 
             Component.onCompleted: {
                 AutoUpdateChecker.onUpdateAvailable.connect(updateAvailable)
-                AutoUpdateChecker.start()
             }
         }
 
@@ -420,7 +477,7 @@ ApplicationWindow {
             inactivityTimer.stop()
 
             // Restart polling if it was stopped
-            if (!pollingActive) {
+            if (!starting && !pollingActive) {
                 ComputerManager.startPolling()
                 pollingActive = true
             }
@@ -436,7 +493,7 @@ ApplicationWindow {
             inactivityTimer.stop()
 
             // Restart polling if it was stopped
-            if (!pollingActive) {
+            if (!starting && !pollingActive) {
                 ComputerManager.startPolling()
                 pollingActive = true
             }
@@ -517,6 +574,7 @@ ApplicationWindow {
     // Bluetooth device list, opened from the home screen and from the
     // controller sidebar. It lives here so both places share one dialog
     // (and one device list).
+    property alias bluetoothDialog: bluetoothDialog
     BluetoothDialog {
         id: bluetoothDialog
     }

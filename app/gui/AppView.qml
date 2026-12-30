@@ -23,6 +23,12 @@ Item {
     // Allows the controller sidebar to be reached by navigating left from here
     property bool sidebarEligible: true
 
+    function focusLastTile() {
+        selectedIndex = Math.max(0, gameRepeater.count - 1)
+        centerOn(selectedIndex, false)
+        focusTarget.forceActiveFocus(Qt.TabFocusReason)
+    }
+
     id: appRoot
     focus: true
     activeFocusOnTab: true
@@ -217,7 +223,12 @@ Item {
                     moveSelection(-1)
                 }
             }
-            Keys.onRightPressed: moveSelection(1)
+            Keys.onRightPressed: {
+                    if (selectedIndex === gameRepeater.count - 1 && controllerPanel.canOpen)
+                        controllerPanel.focusPanel(true)
+                    else
+                        moveSelection(1)
+                }
             Keys.onTabPressed: {
                 if (controllerPanel.canOpen) {
                     controllerPanel.focusPanel()
