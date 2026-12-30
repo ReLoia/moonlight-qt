@@ -1,0 +1,71 @@
+name: Linux ARM64 release
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04-arm
+    container: debian:bookworm
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config dpkg-dev \
+            qt6-base-dev qt6-declarative-dev qt6-svg-dev libssl-dev libopus-dev libsdl2-dev libsdl2-ttf-dev \
+            libavcodec-dev libavutil-dev libswscale-dev libdrm-dev libgbm-dev libegl-dev libgles-dev \
+            libwayland-dev libx11-dev
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Build and package for Raspberry Pi OS Bookworm
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(dpkg --print-architecture)" = arm64
+          mkdir build
+          cd build
+          qmake6 ../moonlight-qt.pro CONFIG+=release PREFIX=/usr
+          make -j"$(nproc)" release
+          make -C app -f Makefile.Release INSTALL_ROOT="$PWD/pkg" install
+          mkdir -p pkg/DEBIAN debian
+          touch debian/control
+          binary=pkg/usr/bin/moonlight
+          readelf -h "$binary" | grep 'Machine:.*AArch64'
+          deps=$(dpkg-shlibdeps -O -e"$binary" | sed -n 's/^shlibs:Depends=//p')
+          test -n "$deps"
+          cat > pkg/DEBIAN/control <<CONTROL
+          Package: moonlight-qt
+          Version: 0~git$GITHUB_RUN_NUMBER+${GITHUB_SHA:0:8}
+          Architecture: arm64
+          Maintainer: $GITHUB_REPOSITORY_OWNER <$GITHUB_REPOSITORY_OWNER@users.noreply.github.com>
+          Depends: $deps, libqt6svg6, qt6-qpa-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-templates, qml6-module-qtquick-layouts, qml6-module-qtqml-workerscript
+          Recommends: bluez, qt6-wayland
+          Description: Moonlight game streaming client with controller navigation
+          CONTROL
+          dpkg-deb --root-owner-group --build pkg moonlight-linux-arm64-bookworm.deb
+          apt-get -s install ./moonlight-linux-arm64-bookworm.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64
+          path: build/moonlight-linux-arm64-bookworm.deb
+          if-no-files-found: error
+  attach:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64
+      - name: Attach package to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" moonlight-linux-arm64-bookworm.deb --repo "$GITHUB_REPOSITORY" --clobber
