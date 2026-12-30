@@ -10,7 +10,7 @@ The home screen (PC list, `app/gui/PcView.qml`) shows a version stamp in the
 bottom-right corner:
 
 ```qml
-text: "2026.7"
+text: "2026.8"
 ```
 
 Format is `2026.N`, where `N` is the edit counter:
@@ -29,6 +29,7 @@ Format is `2026.N`, where `N` is the edit counter:
 | 2026.5  | Controller-name mouse mode overlay and Guide-button shortcut drawer, bumper window switching, controller and TV remote navigation with MAC keypad in Bluetooth devices, and a fix and diagnostics for gamepad slot routing |
 | 2026.6  | Independent, numbered cursor markers on the client when two or more controllers are in mouse mode, and a fix and diagnostic for shared device identities overwriting the remembered player slot |
 | 2026.7  | Early startup screen, PlayStation icons and carousel return, directional settings navigation, compact mouse overlays and debug toggle |
+| 2026.8  | Remove the upstream version and Discord invite from settings |
 
 ## Build / environment
 

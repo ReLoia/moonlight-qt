@@ -343,16 +343,6 @@ ApplicationWindow {
         spacing: 8
         z: 100
 
-        Label {
-            id: versionLabel
-            visible: stackView.currentItem && stackView.currentItem.objectName === qsTr("Settings")
-            text: qsTr("Version %1").arg(SystemProperties.versionString)
-            font.pointSize: 12
-            horizontalAlignment: Qt.AlignRight
-            verticalAlignment: Qt.AlignVCenter
-            anchors.verticalCenter: parent.verticalCenter
-        }
-
         ToolButton {
             id: updateButton
             property string browserUrl: ""
@@ -400,37 +390,6 @@ ApplicationWindow {
                 AutoUpdateChecker.onUpdateAvailable.connect(updateAvailable)
             }
         }
-
-        ToolButton {
-            id: discordButton
-            visible: SystemProperties.hasBrowser &&
-                     stackView.currentItem && stackView.currentItem.objectName === qsTr("Settings")
-            width: 48
-            height: 48
-            hoverEnabled: true
-
-            icon.source: "qrc:/res/discord.svg"
-            icon.width: 32
-            icon.height: 32
-
-            background: Rectangle {
-                implicitWidth: 48
-                implicitHeight: 48
-                radius: 24
-                color: discordButton.hovered || discordButton.activeFocus ? "#4a4a4a" : "#333333"
-                opacity: 0.85
-                border.color: discordButton.activeFocus ? "#7fb8ff" : "transparent"
-                border.width: 2
-            }
-
-            ToolTip.delay: 1000
-            ToolTip.timeout: 3000
-            ToolTip.visible: hovered
-            ToolTip.text: qsTr("Join our community on Discord")
-
-            onClicked: Qt.openUrlExternally("https://moonlight-stream.org/discord");
-        }
-
     }
 
     // Bottom-left controller sidebar. Visible on the hosts and games lists
