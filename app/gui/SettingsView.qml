@@ -15,8 +15,8 @@ Flickable {
 
     signal languageChanged()
 
-    Material.accent: "#77ceff"
-    Material.background: "#152333"
+    Material.accent: "#e0e0e0"
+    Material.background: "#303030"
     boundsBehavior: Flickable.StopAtBounds
     flickableDirection: Flickable.VerticalFlick
     contentWidth: width
@@ -34,13 +34,13 @@ Flickable {
         parent: settingsPage
         anchors.fill: parent
         z: -1
-        color: "#0d1521"
+        color: "#202020"
     }
     Rectangle {
         parent: settingsPage
         width: parent.width
         height: 72
-        color: "#0d1521"
+        color: "#202020"
         z: 2
         Label {
             x: 76
@@ -55,14 +55,14 @@ Flickable {
         width: parent.width
         anchors.bottom: parent.bottom
         height: 48
-        color: "#101e2e"
+        color: "#262626"
         z: 2
         Label {
             anchors.centerIn: parent
             width: parent.width - 32
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
-            color: editingBitrate ? "#ffdb93" : "#b8d7f0"
+            color: editingBitrate ? "#ffdb93" : "#d0d0d0"
             font.pixelSize: 15
             text: editingBitrate ? qsTr("← →  Adjust bitrate     •     A / B  Done") :
                                   qsTr("↑ ↓  Navigate     •     ← →  Switch column     •     A  Select     •     B  Back")
@@ -144,10 +144,10 @@ Flickable {
         width: lastControl ? lastControl.width + 8 : 0
         height: lastControl ? lastControl.height + 4 : 0
         visible: lastControl && lastControl.activeFocus
-        color: "#187ccfff"
+        color: "#12ffffff"
         radius: 10
         border.width: 2
-        border.color: editingBitrate ? "#ffcf74" : "#80d4ff"
+        border.color: editingBitrate ? "#ffcf74" : "#7fb8ff"
         z: 1
     }
 
@@ -220,7 +220,7 @@ Flickable {
                     id: resFPSdesc
                     text: qsTr("Setting values too high for your PC or network connection may cause lag, stuttering, or errors.")
                     font.pointSize: 10
-                    color: "#b1c2d5"
+                    color: "#bdbdbd"
                     wrapMode: Text.Wrap
                 }
 
@@ -775,7 +775,7 @@ Flickable {
                     id: bitrateDesc
                     text: qsTr("Lower the bitrate on slower connections. Raise the bitrate to increase image quality.")
                     font.pointSize: 10
-                    color: "#b1c2d5"
+                    color: "#bdbdbd"
                     wrapMode: Text.Wrap
                 }
 

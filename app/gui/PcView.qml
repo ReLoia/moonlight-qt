@@ -418,16 +418,12 @@ Item {
                                     radius: 95
                                     anchors.top: parent.top
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    color: {
-                                        if (!model.online) return "#2b2b2b"
-                                        if (!model.paired) return "#33404f"
-                                        return hostTile.isCurrent ? "#1e4d68" : "#182d43"
-                                    }
+                                    color: model.online ? "#2f2f2f" : "#2b2b2b"
                                     border.color: {
                                         if (hostTile.isCurrent && hostFlick.activeFocus) {
                                             if (!model.online) return "#8a8a8a"
                                             if (!model.paired) return "#e0b44c"
-                                            return "#91e2ff"
+                                            return "#7fb8ff"
                                         }
                                         return "#555555"
                                     }
@@ -494,7 +490,7 @@ Item {
                                     elide: Text.ElideRight
                                     font.pointSize: hostTile.isCurrent ? 22 : 18
                                     font.bold: hostTile.isCurrent
-                                    color: hostTile.isCurrent ? "white" : "#abc1d5"
+                                    color: hostTile.isCurrent ? "white" : "#aaaaaa"
                                 }
 
                                 Label {
@@ -504,7 +500,7 @@ Item {
                                     opacity: hostTile.isCurrent ? 1 : 0
                                     Behavior on opacity { NumberAnimation { duration: 130 } }
                                     font.pixelSize: 15
-                                    color: model.online && model.paired ? "#83e6c6" : "#bdcde0"
+                                    color: model.online && model.paired ? "#83e6c6" : "#bdbdbd"
                                     text: model.statusUnknown ? qsTr("Checking…") :
                                           !model.online ? qsTr("Offline") :
                                           model.paired ? qsTr("Ready to stream") : qsTr("Pair this PC")
