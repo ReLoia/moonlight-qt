@@ -42,7 +42,8 @@ SdlInputHandler::findStateForGamepad(SDL_JoystickID id)
     int i;
 
     for (i = 0; i < MAX_GAMEPADS; i++) {
-        if (m_GamepadState[i].jsId == id) {
+        // Instance ID 0 is valid and also the zero-initialized value of an empty slot.
+        if (m_GamepadState[i].controller != nullptr && m_GamepadState[i].jsId == id) {
             SDL_assert(!m_MultiController || m_GamepadState[i].index == i);
             return &m_GamepadState[i];
         }
@@ -603,12 +604,17 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
 
         // Remember the identity key -> slot mapping for sticky assignment on re-add
         if (m_MultiController) {
-            m_DeviceKeyToSlot[deviceKey] = i;
-
-            // Also persist the mapping so this physical controller comes back
-            // as the same player in future sessions, even if it is plugged
-            // into a different port or connects in a different order.
-            recordSlotBinding(deviceKey, i);
+            if (usedKeys.contains(deviceKey)) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                            "Player %d shares a device identity with another connected gamepad; reconnect order can affect assignment",
+                            i + 1);
+            }
+            else {
+                // A second pad with the same identity still gets its own active
+                // slot. It must leave the first pad's remembered slot intact.
+                m_DeviceKeyToSlot[deviceKey] = i;
+                recordSlotBinding(deviceKey, i);
+            }
         }
 
         state = &m_GamepadState[i];
@@ -680,7 +686,7 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Gamepad %d (player %d) is: %s (VID/PID: 0x%.4x/0x%.4x) (haptic capabilities: 0x%x) (mapping: %s -> %s)",
                     i,
-                    state->index,
+                    state->index + 1,
                     name != nullptr ? name : "<null>",
                     vendorId,
                     productId,
@@ -827,6 +833,10 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
         sendGamepadState(state);
 #endif
 
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Gamepad assigned: SDL instance %d, player %d, active host mask 0x%04x",
+                    int(state->jsId), state->index + 1, m_GamepadMask);
+
         // Send a power level if it's known at this time
         if (powerLevel != SDL_JOYSTICK_POWER_UNKNOWN) {
             sendGamepadBatteryState(state, powerLevel);
@@ -838,6 +848,13 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
             Session::get()->notifyControllerSlotChanged(m_MultiController ? state->index : -1,
                                                         name != nullptr ? QString::fromUtf8(name) : QString(),
                                                         true);
+        }
+    }
+    else if (event->type == SDL_CONTROLLERDEVICEREMAPPED) {
+        state = findStateForGamepad(event->which);
+        if (state != nullptr) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Gamepad remapped: SDL instance %d, player %d",
+                        int(state->jsId), state->index + 1);
         }
     }
     else if (event->type == SDL_CONTROLLERDEVICEREMOVED) {
@@ -881,8 +898,8 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
             }
 
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                        "Gamepad %d is gone",
-                        state->index);
+                        "Gamepad removed: SDL instance %d, player %d, active host mask 0x%04x",
+                        int(state->jsId), state->index + 1, m_GamepadMask);
 
             // Send a final event to let the PC know this gamepad is gone
             LiSendMultiControllerEvent(state->index, m_GamepadMask,
@@ -1336,12 +1353,12 @@ void SdlInputHandler::refreshAttachedGamepads()
     for (int i = 0; i < numJoysticks; i++) {
         if (SDL_IsGameController(i)) {
             // Create a synthetic device-added event with the current valid index
-            SDL_ControllerDeviceEvent event;
+            SDL_Event event;
             SDL_zero(event);
             event.type = SDL_CONTROLLERDEVICEADDED;
-            event.timestamp = SDL_GetTicks();
-            event.which = i;
-            SDL_PushEvent(reinterpret_cast<SDL_Event*>(&event));
+            event.cdevice.timestamp = SDL_GetTicks();
+            event.cdevice.which = i;
+            SDL_PushEvent(&event);
         }
     }
 }
