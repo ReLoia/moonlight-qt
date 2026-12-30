@@ -2,6 +2,15 @@ name: Linux ARM64 release
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to build missing packages for
+        type: string
+        required: true
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
 permissions:
   contents: read
@@ -9,7 +18,13 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-24.04-arm
-    container: debian:bookworm
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [bookworm, trixie]
+    container: debian:${{ matrix.suite }}
+    env:
+      PACKAGE: moonlight-linux-arm64-${{ matrix.suite }}.deb
     steps:
       - name: Install build tools
         run: |
@@ -20,14 +35,16 @@ jobs:
             libwayland-dev libx11-dev
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.sha }}
+          ref: refs/tags/${{ env.TAG }}
           submodules: recursive
           persist-credentials: false
-      - name: Build and package for Raspberry Pi OS Bookworm
+      - name: Build and package for ${{ matrix.suite }}
         shell: bash
         run: |
           set -euo pipefail
           test "$(dpkg --print-architecture)" = arm64
+          version=${TAG#v}
+          dpkg --validate-version "$version"
           mkdir build
           cd build
           qmake6 ../moonlight-qt.pro CONFIG+=release PREFIX=/usr
@@ -41,31 +58,41 @@ jobs:
           test -n "$deps"
           cat > pkg/DEBIAN/control <<CONTROL
           Package: moonlight-qt
-          Version: 0~git$GITHUB_RUN_NUMBER+${GITHUB_SHA:0:8}
+          Version: $version
           Architecture: arm64
           Maintainer: $GITHUB_REPOSITORY_OWNER <$GITHUB_REPOSITORY_OWNER@users.noreply.github.com>
           Depends: $deps, libqt6svg6, qt6-qpa-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-templates, qml6-module-qtquick-layouts, qml6-module-qtqml-workerscript
           Recommends: bluez, qt6-wayland
           Description: re:moonlight game streaming client with controller navigation
           CONTROL
-          dpkg-deb --root-owner-group --build pkg moonlight-linux-arm64-bookworm.deb
-          apt-get -s install ./moonlight-linux-arm64-bookworm.deb
-      - uses: actions/upload-artifact@v4
+          dpkg-deb --root-owner-group --build pkg "$PACKAGE"
+          apt-get -s install "./$PACKAGE"
+      - uses: actions/upload-artifact@v7
         with:
-          name: arm64
-          path: build/moonlight-linux-arm64-bookworm.deb
+          name: arm64-${{ matrix.suite }}
+          path: build/${{ env.PACKAGE }}
           if-no-files-found: error
+
   attach:
     needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: arm64
-      - name: Attach package to the published release
+          pattern: arm64-*
+          merge-multiple: true
+      - name: Attach missing packages without replacing existing downloads
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" moonlight-linux-arm64-bookworm.deb --repo "$GITHUB_REPOSITORY" --clobber
+        run: |
+          set -euo pipefail
+          existing=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for suite in bookworm trixie; do
+            package="moonlight-linux-arm64-$suite.deb"
+            test -s "$package"
+            if ! grep -Fxq "$package" <<< "$existing"; then
+              gh release upload "$TAG" "$package" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
