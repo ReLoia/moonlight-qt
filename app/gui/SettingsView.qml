@@ -141,6 +141,8 @@ Flickable {
 
     Rectangle {
         id: highlight
+        width: lastControl ? lastControl.width + 8 : 0
+        height: lastControl ? lastControl.height + 4 : 0
         visible: lastControl && lastControl.activeFocus
         color: "#187ccfff"
         radius: 10
@@ -156,8 +158,6 @@ Flickable {
         var pos = item.mapToItem(contentItem, 0, 0)
         highlight.x = pos.x - 4
         highlight.y = pos.y - 2
-        highlight.width = item.width + 8
-        highlight.height = item.height + 4
         var target = Math.min(contentY, pos.y - 86)
         target = Math.max(target, pos.y + item.height + 62 - height)
         contentY = Math.max(0, Math.min(target, contentHeight - height))

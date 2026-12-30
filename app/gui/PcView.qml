@@ -942,7 +942,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.rightMargin: 16
         anchors.bottomMargin: 8
-        text: "2026.8"
+        text: "2026.9"
         font.pointSize: 8
         color: "#666666"
     }
