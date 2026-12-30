@@ -923,6 +923,19 @@ Item {
         }
     }
 
+    // Build stamp kept by AI assistants. Bump the number on every edit
+    // they make (see AGENTS.md at the repository root), so a screenshot
+    // of the home screen tells which build of this fork is running.
+    Label {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: 16
+        anchors.bottomMargin: 8
+        text: "2026.6"
+        font.pointSize: 8
+        color: "#666666"
+    }
+
     NavigableMessageDialog {
         id: powerConfirmDialog
         text: qsTr("Are you sure you want to turn off this PC?")
