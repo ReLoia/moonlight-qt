@@ -6,13 +6,15 @@
 
 #include <functional>
 
-// Lists the Bluetooth devices BlueZ has paired and connects or disconnects
-// them on demand. This gives the UI the same capability a user has on the
-// command line, which is needed for controllers that are paired but do not
-// connect on their own:
-//   bluetoothctl devices Paired
+// Lists the Bluetooth devices BlueZ knows about (the same list
+// "bluetoothctl devices" prints) and connects or disconnects them on
+// demand. This gives the UI the same capability a user has on the command
+// line, which is needed for controllers that are paired but do not connect
+// on their own:
+//   bluetoothctl devices
 //   bluetoothctl info <MAC>
 //   bluetoothctl connect <MAC>
+//   bluetoothctl disconnect <MAC>
 class BluetoothControllers : public QObject
 {
     Q_OBJECT
@@ -20,8 +22,8 @@ class BluetoothControllers : public QObject
 public:
     explicit BluetoothControllers(QObject* parent = nullptr);
 
-    // Paired devices. Every entry is a map with the keys mac, name,
-    // connected and gamepad.
+    // All devices BlueZ knows about, paired or not. Every entry is a map
+    // with the keys mac, name, connected, paired and gamepad.
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     // True while the device list is read or a connect/disconnect runs
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
@@ -35,6 +37,13 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void connectDevice(const QString& mac);
     Q_INVOKABLE void disconnectDevice(const QString& mac);
+
+    // Connects to the device with the given MAC address or, when the value
+    // is not a MAC, to the device whose name matches it. The device list is
+    // read first in the latter case, so the attempt may take a moment. The
+    // result is reported via statusText and operationFailed like any other
+    // connect.
+    Q_INVOKABLE void connectByName(const QString& target);
 
     QVariantList devices() const;
     bool busy() const { return m_busy; }
@@ -59,7 +68,7 @@ private:
         QString name;
         QString icon;
         bool connected = false;
-        bool paired = true;
+        bool paired = false;
         bool gamepad = false;
     };
 
@@ -84,6 +93,9 @@ private:
     QString m_tool;
     QString m_statusText;
     QString m_pendingMac;
+    // Device (MAC or name) to connect to once the device list currently
+    // being read has been published, requested through connectByName().
+    QString m_pendingConnectName;
     bool m_busy = false;
 
     // Devices currently published to QML and the list being assembled while

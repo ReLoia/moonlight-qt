@@ -56,6 +56,7 @@ QVariantList BluetoothControllers::devices() const
         entry.insert("mac", device.mac);
         entry.insert("name", device.name);
         entry.insert("connected", device.connected);
+        entry.insert("paired", device.paired);
         entry.insert("gamepad", device.gamepad);
         list.append(entry);
     }
@@ -140,6 +141,11 @@ void BluetoothControllers::refresh()
         }
         else {
             setStatusText(tr("bluetoothctl could not be found on this system."));
+            if (!m_pendingConnectName.isEmpty()) {
+                const QString wanted = m_pendingConnectName;
+                m_pendingConnectName.clear();
+                emit operationFailed(wanted, m_statusText);
+            }
             return;
         }
     }
@@ -153,31 +159,30 @@ void BluetoothControllers::refresh()
     m_staging.clear();
     m_pendingQueries = 0;
 
-    // Older BlueZ versions do not know the "Paired" filter, so fall back to
-    // the plain device list. The per-device query below then does the
-    // filtering, because it has to read each device anyway.
-    runTool({ "devices", "Paired" }, kListTimeoutMs,
+    // The plain device list is exactly what "bluetoothctl devices" prints
+    // on the command line: every device BlueZ knows about, paired or not.
+    // Restricting the list to paired devices hides controllers that show up
+    // here but are (or report themselves as) unpaired, so the per-device
+    // query below only adds the connection state to the full list.
+    runTool({ "devices" }, kListTimeoutMs,
             [this](int, bool ok, const QString& output) {
-                if (ok && !output.trimmed().isEmpty()) {
-                    parseDeviceList(output, &m_staging);
-                    queryDeviceStates();
+                parseDeviceList(output, &m_staging);
+                if (m_staging.isEmpty()) {
+                    setStatusText(ok ?
+                                      tr("No Bluetooth devices were found.") :
+                                      (output.isEmpty() ?
+                                           tr("The Bluetooth device list could not be read.") :
+                                           output));
+                    if (!ok && !m_devices.isEmpty()) {
+                        // A failed read (timeout, bluetoothctl hiccup) must
+                        // not blank a list that was fine a moment ago, so
+                        // the devices of the last successful read are kept.
+                        m_staging = m_devices;
+                    }
+                    finishRefresh();
                     return;
                 }
-
-                runTool({ "devices" }, kListTimeoutMs,
-                        [this](int, bool listOk, const QString& listOutput) {
-                            parseDeviceList(listOutput, &m_staging);
-                            if (m_staging.isEmpty()) {
-                                setStatusText(listOk ?
-                                                  tr("No paired Bluetooth devices were found.") :
-                                                  (listOutput.isEmpty() ?
-                                                       tr("The Bluetooth device list could not be read.") :
-                                                       listOutput));
-                                finishRefresh();
-                                return;
-                            }
-                            queryDeviceStates();
-                        });
+                queryDeviceStates();
             });
 }
 
@@ -209,12 +214,10 @@ void BluetoothControllers::queryDeviceStates()
 
 void BluetoothControllers::finishRefresh()
 {
-    QList<Device> result;
-    for (const Device& device : m_staging) {
-        if (device.paired) {
-            result.append(device);
-        }
-    }
+    // Everything BlueZ knows about is listed, paired or not: a device that
+    // shows up in "bluetoothctl devices" must show up here too, otherwise
+    // the UI cannot connect to it.
+    QList<Device> result = m_staging;
 
     // Controllers first, then alphabetically, so the pad the user is after
     // is at the top of the dialog and not buried between a mouse and a
@@ -231,11 +234,37 @@ void BluetoothControllers::finishRefresh()
     m_devices = result;
 
     if (m_devices.isEmpty() && m_statusText.isEmpty()) {
-        setStatusText(tr("No paired Bluetooth devices were found."));
+        setStatusText(tr("No Bluetooth devices were found."));
     }
 
     setBusy(false);
     emit devicesChanged();
+
+    // A connect was requested through connectByName() while this list was
+    // being read. Now that the devices are known, the name (or MAC) can be
+    // resolved to the actual device.
+    if (!m_pendingConnectName.isEmpty()) {
+        const QString wanted = m_pendingConnectName;
+        m_pendingConnectName.clear();
+
+        QString mac;
+        for (const Device& device : m_devices) {
+            if (device.mac.compare(wanted, Qt::CaseInsensitive) == 0 ||
+                    device.name.compare(wanted, Qt::CaseInsensitive) == 0) {
+                mac = device.mac;
+                break;
+            }
+        }
+
+        if (mac.isEmpty()) {
+            const QString detail = tr("No Bluetooth device named \"%1\" was found.").arg(wanted);
+            setStatusText(detail);
+            emit operationFailed(wanted, detail);
+        }
+        else {
+            runOperation(mac, true);
+        }
+    }
 }
 
 void BluetoothControllers::connectDevice(const QString& mac)
@@ -246,6 +275,42 @@ void BluetoothControllers::connectDevice(const QString& mac)
 void BluetoothControllers::disconnectDevice(const QString& mac)
 {
     runOperation(mac, false);
+}
+
+void BluetoothControllers::connectByName(const QString& target)
+{
+    const QString wanted = target.trimmed();
+    if (wanted.isEmpty()) {
+        return;
+    }
+
+    // A connect or disconnect is already running. Nothing can be queued
+    // behind it, so the request is dropped rather than silently merged
+    // with the operation in flight.
+    if (!m_pendingMac.isEmpty()) {
+        return;
+    }
+
+    if (looksLikeMac(wanted)) {
+        if (!m_busy) {
+            connectDevice(wanted);
+            return;
+        }
+
+        // A list read is running. Resolving a MAC does not need it, but
+        // the operation can only start once the read has finished, so it
+        // is handed to finishRefresh() like a name would be.
+        m_pendingConnectName = wanted;
+        return;
+    }
+
+    // Not a MAC: the device list has to be read first to turn the name
+    // into an address. If a read is already in flight, finishRefresh()
+    // will pick the name up; otherwise one is started here.
+    m_pendingConnectName = wanted;
+    if (!m_busy) {
+        refresh();
+    }
 }
 
 void BluetoothControllers::runOperation(const QString& mac, bool connect)
@@ -263,38 +328,52 @@ void BluetoothControllers::runOperation(const QString& mac, bool connect)
 
     setBusy(true);
     setPendingMac(mac);
-    setStatusText(connect ? tr("Connecting to %1…").arg(mac) :
-                            tr("Disconnecting %1…").arg(mac));
 
-    runTool({ connect ? QStringLiteral("connect") : QStringLiteral("disconnect"), mac },
-            kConnectTimeoutMs,
-            [this, mac](int exitCode, bool ok, const QString& output) {
-                // Some bluetoothctl builds print a refused connection but
-                // still exit with 0, so the text is inspected as well.
-                const bool success = ok &&
-                        !output.contains("Failed", Qt::CaseInsensitive) &&
-                        !output.contains("Error", Qt::CaseInsensitive);
+    // Handles the result of the actual connect or disconnect command.
+    auto finished = [this, mac](int exitCode, bool ok, const QString& output) {
+        // Some bluetoothctl builds print a refused connection but
+        // still exit with 0, so the text is inspected as well.
+        const bool success = ok &&
+                !output.contains("Failed", Qt::CaseInsensitive) &&
+                !output.contains("Error", Qt::CaseInsensitive);
 
-                setPendingMac(QString());
+        setPendingMac(QString());
 
-                if (success) {
-                    // Read the state back so the list shows what BlueZ did
-                    setBusy(false);
-                    refresh();
-                    return;
-                }
+        if (success) {
+            // Read the state back so the list shows what BlueZ did
+            setBusy(false);
+            refresh();
+            return;
+        }
 
-                QString detail = output;
-                if (detail.isEmpty()) {
-                    detail = exitCode >= 0 ?
-                                tr("bluetoothctl exited with code %1").arg(exitCode) :
-                                tr("the command did not finish in time");
-                }
+        QString detail = output;
+        if (detail.isEmpty()) {
+            detail = exitCode >= 0 ?
+                        tr("bluetoothctl exited with code %1").arg(exitCode) :
+                        tr("the command did not finish in time");
+        }
 
-                setBusy(false);
-                setStatusText(detail);
-                emit operationFailed(mac, detail);
-            });
+        setBusy(false);
+        setStatusText(detail);
+        emit operationFailed(mac, detail);
+    };
+
+    if (connect) {
+        // Some controllers only build a working link when the old one is
+        // dropped first, so every connect is preceded by a disconnect.
+        // The result of that disconnect is ignored: the device may simply
+        // not be connected right now, which is not an error.
+        setStatusText(tr("Resetting the connection to %1…").arg(mac));
+        runTool({ "disconnect", mac }, kConnectTimeoutMs,
+                [this, mac, finished](int, bool, const QString&) {
+                    setStatusText(tr("Connecting to %1…").arg(mac));
+                    runTool({ "connect", mac }, kConnectTimeoutMs, finished);
+                });
+        return;
+    }
+
+    setStatusText(tr("Disconnecting %1…").arg(mac));
+    runTool({ "disconnect", mac }, kConnectTimeoutMs, finished);
 }
 
 void BluetoothControllers::setBusy(bool busy)
