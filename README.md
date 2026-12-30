@@ -1,69 +1,69 @@
 # re:moonlight
 
-**re:moonlight** is a fork of [Moonlight Qt](https://github.com/moonlight-stream/moonlight-qt) for playing PC games on a TV with a controller or remote. It streams from [Sunshine](https://github.com/LizardByte/Sunshine) or NVIDIA GameStream.
+A TV-friendly fork of [Moonlight Qt](https://github.com/moonlight-stream/moonlight-qt), built for a Raspberry Pi 5, a couch and a pile of controllers.
 
-[Download the latest release](https://github.com/ReLoia/moonlight-qt/releases/latest)
+I wanted to pick a game, swap player order and reconnect a controller without getting up to find a keyboard. So I made this fork with a lot of help from AI. **Expect some AI slop.** This is a personal project, and the living room is the test lab.
 
-## Using re:moonlight on a TV
+[Download the latest ARM64 package](https://github.com/ReLoia/moonlight-qt/releases/latest/download/moonlight-linux-arm64-bookworm.deb) · [Release notes](https://github.com/ReLoia/moonlight-qt/releases/latest)
 
-- Browse PCs and games in horizontal carousels and see play time for each launcher.
-- Reorder players, identify PlayStation controllers and manage Bluetooth connections from the couch.
-- Navigate settings with the D-pad or a mapped HDMI-CEC remote. Press A to change a setting and B to go back.
-- Hold Start or Options for mouse mode. Press Guide to open shortcuts and toggle stream statistics.
+| Pick a PC | Pick a game |
+| :---: | :---: |
+| [![Home screen with Studio selected and two controllers connected](docs/screenshots/home.png)](docs/screenshots/home.png) | [![Launcher carousel with Playnite selected and its play time below](docs/screenshots/library.png)](docs/screenshots/library.png) |
 
-The Linux executable is still `moonlight`. Existing settings and pairings use the same profile as earlier builds.
+*Captured in re:moonlight 2026.12 with sample PCs, controllers, cover art and play times. Click either screenshot to enlarge it.*
 
-## Streaming features
- - Hardware accelerated video decoding on Windows, Mac, and Linux
- - H.264, HEVC, and AV1 codec support (AV1 requires Sunshine and a supported host GPU)
- - YUV 4:4:4 support (Sunshine only)
- - HDR streaming support
- - 7.1 surround sound audio support
- - 10-point multitouch support (Sunshine only)
- - Gamepad support with force feedback and motion controls for up to 16 players
- - Support for both pointer capture (for games) and direct mouse control (for remote desktop)
- - Support for passing system-wide keyboard shortcuts like Alt+Tab to the host
- 
-## Building
+## From the couch
 
-### Linux/Unix Build Requirements
-* Qt 6 is recommended, but Qt 5.12 or later is also supported (replace `qmake6` with `qmake` when using Qt 5).
-* GCC or Clang
-* FFmpeg 4.0 or later
-* Install the required packages:
-  * Debian/Ubuntu:
-    * Base Requirements: `libegl1-mesa-dev libgl1-mesa-dev libopus-dev libsdl2-dev libsdl2-ttf-dev libssl-dev libavcodec-dev libavformat-dev libswscale-dev libva-dev libvdpau-dev libxkbcommon-dev wayland-protocols libdrm-dev libexpat1-dev`
-    * Qt 6 (Recommended): `qt6-base-dev qt6-declarative-dev libqt6svg6-dev qt6-wayland qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick`
-    * Qt 5: `qtbase5-dev qt5-qmake qtdeclarative5-dev qtquickcontrols2-5-dev qml-module-qtquick-controls2 qml-module-qtquick-layouts qml-module-qtquick-window2 qml-module-qtquick2 qtwayland5`
-* Building the Vulkan renderer requires a `libplacebo-dev`/`libplacebo-devel` version of at least v7.349.0 and FFmpeg 6.1 or later.
+- **Home and library.** Scroll through PCs and games with the D-pad. Each launcher shows how long you’ve streamed it on that PC.
+- **Player order.** The bottom-left row shows connected controllers in player order, with distinct PlayStation and Xbox icons. Press **A** to pick up a controller, move it with the D-pad and press **A** again to drop it. Press **Down** outside move mode to open its menu.
+- **Bluetooth.** Reconnect a pad or enter its address with the on-screen keypad. On Linux this uses `bluetoothctl` from BlueZ.
+- **Navigation.** Press **Left** on the first controller to jump back to the last game. In settings, **Left / Right** switches columns. Press **A** to edit the bitrate and **A / B** to finish.
+- **TV remotes.** HDMI-CEC works when the OS maps the remote to keyboard input. A remote button mapped to **F15** opens the selected controller’s menu.
 
-### Docker containers
-If you want to use Docker for building, look at [this repo](https://github.com/cgutman/moonlight-packaging) containing canonical containers
-for different architectures, which handle building deps and extra linking for you.
+## During a stream
 
-### Build Setup Steps
-1. Install the latest Qt SDK (and optionally, the Qt Creator IDE) from https://www.qt.io/download
-    * You can install Qt via Homebrew on macOS, but you will need to use `brew install qt --with-debug` to be able to create debug builds of re:moonlight.
-    * You may also use your Linux distro's package manager for the Qt SDK as long as the packages are Qt 5.12 or later.
-    * This step is not required for building on Steam Link, because the Steam Link SDK includes Qt 5.14.
-2. Download submodules and dependencies
-    * Run `git submodule update --init --recursive` from within `moonlight-qt/`.
-    * On Windows and macOS, you must also run `setup-deps.ps1` (Windows) or `setup-deps.py` (macOS).
-    * Perform these steps each time you pull new changes from the Git repository.
-3. Open the project in Qt Creator or build from qmake on the command line.
-    * To build a binary for use on non-development machines, use the scripts in the `scripts` folder.
-        * For Windows builds, use `scripts\build-arch.bat` and `scripts\generate-bundle.bat`. Execute these scripts from the root of the repository within a Qt command prompt. Ensure  7-Zip binary directory is on your `%PATH%`.
-        * For macOS builds, use `scripts/generate-dmg.sh`. Execute this script from the root of the repository and ensure Qt's `bin` folder is in your `$PATH`.
-        * For Steam Link builds, run `scripts/build-steamlink-app.sh` from the root of the repository.
-    * To build from the command line for development use on macOS or Linux, run `qmake6 moonlight-qt.pro` then `make debug` or `make release`.
-        * The final binary will be placed in `app/moonlight`.
-    * To create an embedded build for a single-purpose device, use `qmake6 "CONFIG+=embedded" moonlight-qt.pro` and build normally.
-        * This build will lack windowed mode, Discord/Help links, and other features that don't make sense on an embedded device.
-        * For platforms with poor GPU performance, add `"CONFIG+=gpuslow"` to prefer direct KMSDRM rendering over GL/Vulkan renderers. Direct KMSDRM rendering can use dedicated YUV/RGB conversion and scaling hardware rather than slower GPU shaders for these operations.
+<img align="right" width="270" src="docs/screenshots/mouse-mode.png" alt="Mouse mode shortcut menu with Show debug stats selected">
 
-## Contribute
-1. Fork us
-2. Write code
-3. Send Pull Requests
+With gamepad mouse control enabled, hold **Start / Options** to enter or leave mouse mode.
 
-See the [Moonlight project](https://moonlight-stream.org) for upstream documentation and clients for other platforms.
+| Button in mouse mode | Action |
+| --- | --- |
+| Guide / PS | Open the shortcut menu |
+| LB / L1 or RB / R1 | Switch host windows |
+| D-pad, then A / Cross | Select and run a shortcut |
+| B / Circle | Close the menu |
+
+The menu lets you toggle stream stats, send **Ctrl+Alt+Delete** or **Win+R**, or return to re:moonlight. If two people use mouse mode, each gets a numbered marker on the TV. Both share the host’s mouse pointer.
+
+<br clear="right">
+
+## Install on Raspberry Pi OS Bookworm (64-bit)
+
+1. Set up [Sunshine](https://github.com/LizardByte/Sunshine) on your gaming PC.
+2. On the Pi, download the [ARM64 package](https://github.com/ReLoia/moonlight-qt/releases/latest/download/moonlight-linux-arm64-bookworm.deb). Open a terminal in the download folder and run the commands below.
+
+   ```sh
+   sudo apt install ./moonlight-linux-arm64-bookworm.deb
+   moonlight
+   ```
+
+3. Select your PC and enter the pairing PIN in Sunshine. Pick a game or launcher to start streaming.
+
+Upgrading from an earlier build? The package is still `moonlight-qt`, the command is still `moonlight`, and the app uses the same profile for settings and pairings.
+
+## Build from source on Linux
+
+Install the Qt 6 and native development packages listed in the [Bookworm build workflow](.github/workflows/release-arm64.yml), then run the following commands.
+
+```sh
+git clone --recurse-submodules https://github.com/ReLoia/moonlight-qt.git
+cd moonlight-qt
+mkdir build && cd build
+qmake6 ../moonlight-qt.pro CONFIG+=release
+make -j"$(nproc)" release
+./app/moonlight
+```
+
+After pulling changes, run `git submodule update --init --recursive` from the repository root before rebuilding.
+
+[GPLv3 license](LICENSE) · [Upstream Moonlight Qt](https://github.com/moonlight-stream/moonlight-qt)
