@@ -68,19 +68,15 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: |
-          set "PATH=%QT_PATH%;%PATH%"
+          set "PATH=%RUNNER_WORKSPACE%\Qt\${{ matrix.qt_version }}\msvc2022_64\bin;%PATH%"
           scripts\build-arch.bat Release x64
-        env:
-          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_64\bin
 
       - name: Build ARM64 binaries (Windows)
         if: runner.os == 'Windows'
         shell: cmd
         run: |
-          set "PATH=%QT_PATH%;%PATH%"
+          set "PATH=%RUNNER_WORKSPACE%\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin;%PATH%"
           scripts\build-arch.bat Release arm64
-        env:
-          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin
 
       - name: Build Package
         shell: pwsh
@@ -95,7 +91,7 @@ jobs:
         uses: actions/upload-artifact@v7
         if: runner.os == 'Windows'
         with:
-          name: Moonlight-${{ runner.os }}-x64-${{ env.CI_VERSION }}
+          name: re-moonlight-windows-x64-${{ env.CI_VERSION }}
           path: build/deploy-x64-release/*
           if-no-files-found: error
 
@@ -103,7 +99,7 @@ jobs:
         uses: actions/upload-artifact@v7
         if: runner.os == 'Windows'
         with:
-          name: Moonlight-${{ runner.os }}-arm64-${{ env.CI_VERSION }}
+          name: re-moonlight-windows-arm64-${{ env.CI_VERSION }}
           path: build/deploy-arm64-release/*
           if-no-files-found: error
 
@@ -111,15 +107,15 @@ jobs:
         uses: actions/upload-artifact@v7
         if: runner.os == 'macOS'
         with:
-          name: Moonlight-${{ runner.os }}-${{ env.CI_VERSION }}
-          path: build/installer-Release/*.dmg
+          name: re-moonlight-macos-universal-${{ env.CI_VERSION }}
+          path: build/installer-Release/re-moonlight-macos-universal-${{ env.CI_VERSION }}.dmg
           compression-level: 0
           if-no-files-found: error
 
       - name: Upload Symbols
         uses: actions/upload-artifact@v7
         with:
-          name: zDevDbgSyms-${{ runner.os }}-${{ env.CI_VERSION }}
+          name: re-moonlight-${{ runner.os == 'Windows' && 'windows' || 'macos' }}-symbols-${{ env.CI_VERSION }}
           path: |
             build/installer-*/*.dsym/*
             build/symbols-*/*.pdb

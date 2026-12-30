@@ -188,13 +188,22 @@ if [ -f /usr/local/lib/libssl.so.3 ] && [ -f /usr/local/lib/libcrypto.so.3 ]; th
   done
 fi
 
-VERSION=$VERSION $LINUXDEPLOY --appdir $DEPLOY_FOLDER \
+# appimagetool needs a raster icon in the AppDir root to create .DirIcon.
+rsvg-convert -w 256 -h 256 "$SOURCE_ROOT/app/res/moonlight.svg" -o "$DEPLOY_FOLDER/moonlight.png" || fail "Icon conversion failed!"
+
+LINUXDEPLOY_OUTPUT_VERSION="$VERSION" $LINUXDEPLOY --appdir $DEPLOY_FOLDER \
   --custom-apprun $APP_RUN \
   --exclude-library=libva.so* \
   --exclude-library=libva-drm.so* \
   --exclude-library=libva-wayland.so* \
   --exclude-library=libva-x11.so* \
   --output appimage || fail "linuxdeploy packaging failed!"
+
+# appimagetool derives its filename from the translated desktop display name.
+# The installer directory is cleaned above, so exactly one image must exist.
+images=( ./*.AppImage )
+[ "${#images[@]}" -eq 1 ] && [ -s "${images[0]}" ] || fail "Expected one AppImage in $INSTALLER_FOLDER"
+mv -- "${images[0]}" "re-moonlight-linux-$(uname -m)-$VERSION.AppImage" || fail "AppImage rename failed!"
 popd
 
 echo Build successful

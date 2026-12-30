@@ -88,13 +88,17 @@ else
   esac
 fi
 
+images=( "$INSTALLER_FOLDER"/*.dmg )
+[ "${#images[@]}" -eq 1 ] && [ -s "${images[0]}" ] || fail "Expected one DMG in $INSTALLER_FOLDER"
+DMG="$INSTALLER_FOLDER/re-moonlight-macos-universal-$VERSION.dmg"
+mv "${images[0]}" "$DMG" || fail "DMG rename failed!"
+
 if [ "$NOTARY_KEYCHAIN_PROFILE" != "" ]; then
   echo Uploading to App Notary service
-  xcrun notarytool submit --keychain-profile "$NOTARY_KEYCHAIN_PROFILE" --wait $INSTALLER_FOLDER/Moonlight.dmg || fail "Notary submission failed"
+  xcrun notarytool submit --keychain-profile "$NOTARY_KEYCHAIN_PROFILE" --wait "$DMG" || fail "Notary submission failed"
 
   echo Stapling notary ticket to DMG
-  xcrun stapler staple -v $INSTALLER_FOLDER/Moonlight.dmg || fail "Notary ticket stapling failed!"
+  xcrun stapler staple -v "$DMG" || fail "Notary ticket stapling failed!"
 fi
 
-mv $INSTALLER_FOLDER/Moonlight.dmg $INSTALLER_FOLDER/Moonlight-$VERSION.dmg
 echo Build successful
