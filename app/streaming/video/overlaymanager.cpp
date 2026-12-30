@@ -10,8 +10,9 @@
 using namespace Overlay;
 
 namespace {
-constexpr int MouseStatusMaxWidth = 564;
-constexpr int MouseMenuHeight = 456;
+constexpr int MouseStatusMaxWidth = 302;
+constexpr int MouseMenuWidth = 380;
+constexpr int MouseMenuHeight = 388;
 }
 
 OverlayManager::OverlayManager() :
@@ -115,6 +116,9 @@ void OverlayManager::setOverlayState(OverlayType type, bool enabled)
         m_Overlays[type].text[0] = 0;
     }
     notifyOverlayUpdated(type);
+    if (type == OverlayDebug) {
+        setOverlayTextUpdated(OverlayMouseMenu);
+    }
 }
 
 SDL_Color OverlayManager::getOverlayColor(OverlayType type)
@@ -163,7 +167,7 @@ void OverlayManager::updateMouseOverlaySize(SDL_Window* window)
 
     // Scale for large TVs while fitting the card and drawer into small windows.
     const qreal scale = qMin(qBound(0.75, height / 1080.0, 3.0),
-                             qMin(qreal(qMax(1, width - 20)) / MouseStatusMaxWidth,
+                             qMin(qreal(qMax(1, width - 20)) / MouseMenuWidth,
                                   qreal(qMax(1, height - MouseMenuTopMargin)) / MouseMenuHeight));
     if (m_MouseOverlayScale != scale) {
         m_MouseOverlayScale = scale;
@@ -347,25 +351,24 @@ SDL_Surface* OverlayManager::RenderTextOutlinedWrapped(TTF_Font* font, const cha
 
 SDL_Surface* OverlayManager::renderMouseOverlay(OverlayType type)
 {
-    const QColor surfaceColor("#20242c");
-    const QColor accentColor("#b6dcff");
-    const QColor textColor("#f3f5f8");
-    const QColor secondaryColor("#c3cad5");
+    const QColor surfaceColor(12, 21, 34, 235);
+    const QColor accentColor("#82daff");
+    const QColor textColor("#f5faff");
+    const QColor secondaryColor("#b5c7da");
     const QString name = QString::fromUtf8(m_Overlays[type].text).simplified();
+    const bool menu = type == OverlayMouseMenu;
     QFont titleFont;
-    titleFont.setPixelSize(34);
+    titleFont.setPixelSize(menu ? 24 : 17);
     titleFont.setWeight(QFont::DemiBold);
     QFont nameFont;
-    nameFont.setPixelSize(30);
+    nameFont.setPixelSize(menu ? 16 : 14);
     QFont hintFont;
-    hintFont.setPixelSize(20);
-
-    const bool menu = type == OverlayMouseMenu;
+    hintFont.setPixelSize(15);
     const QString title = QCoreApplication::translate("MouseModeOverlay", "Mouse mode");
-    const int width = menu ? 488 : qBound(340, qMax(QFontMetrics(titleFont).horizontalAdvance(title),
-                                                    QFontMetrics(nameFont).horizontalAdvance(name)) + 108,
-                                         MouseStatusMaxWidth);
-    const int height = menu ? MouseMenuHeight : 104;
+    const int width = menu ? MouseMenuWidth :
+        qBound(176, qMax(QFontMetrics(titleFont).horizontalAdvance(title),
+                         QFontMetrics(nameFont).horizontalAdvance(name)) + 68, MouseStatusMaxWidth);
+    const int height = menu ? MouseMenuHeight : 60;
     SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, qMax(1, qRound(width * m_MouseOverlayScale)),
                                                           qMax(1, qRound(height * m_MouseOverlayScale)),
                                                           32, SDL_PIXELFORMAT_ARGB8888);
@@ -394,58 +397,60 @@ SDL_Surface* OverlayManager::renderMouseOverlay(OverlayType type)
         painter.translate(-qRound(width * remaining * remaining * remaining), 0);
     }
 
-    painter.setPen(QColor("#3a4351"));
+    painter.setPen(QColor(132, 194, 240, 95));
     painter.setBrush(surfaceColor);
-    painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 20, 20);
+    painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 16, 16);
 
+    // Vector pointer stays sharp on high-DPI displays without an icon font.
+    painter.save();
+    painter.translate(menu ? 36 : 26, menu ? 40 : 30);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(63, 180, 255, 40));
+    painter.drawEllipse(QPointF(), 17, 17);
+    painter.setBrush(accentColor);
+    painter.drawPolygon(QPolygonF({QPointF(-6, -10), QPointF(9, 2), QPointF(2, 3),
+                                   QPointF(5, 9), QPointF(1, 11), QPointF(-2, 4), QPointF(-6, 8)}));
+    painter.restore();
+
+    const int inset = menu ? 64 : 51;
+    drawText(QRect(inset, menu ? 11 : 7, width - inset - 12, menu ? 32 : 23),
+             title, titleFont, textColor);
+    drawText(QRect(inset, menu ? 43 : 30, width - inset - 12, menu ? 23 : 21),
+             name, nameFont, secondaryColor);
     if (menu) {
-        drawText(QRect(24, 19, width - 48, 42), title, titleFont, textColor);
-        drawText(QRect(24, 62, width - 48, 31), name, nameFont, secondaryColor);
-        painter.setPen(QColor("#3a4351"));
-        painter.drawLine(24, 107, width - 24, 107);
-
         const QString actions[MouseMenuActionCount] = {
-            QCoreApplication::translate("MouseModeOverlay", "Back to Moonlight"),
             QCoreApplication::translate("MouseModeOverlay", "Return to gamepad"),
             QCoreApplication::translate("MouseModeOverlay", "Send Ctrl+Alt+Delete"),
             QCoreApplication::translate("MouseModeOverlay", "Send Win+R"),
+            isOverlayEnabled(OverlayDebug) ?
+                QCoreApplication::translate("MouseModeOverlay", "Hide debug stats") :
+                QCoreApplication::translate("MouseModeOverlay", "Show debug stats"),
+            QCoreApplication::translate("MouseModeOverlay", "Back to Moonlight"),
         };
-        QFont actionFont = nameFont;
+        QFont actionFont;
+        actionFont.setPixelSize(19);
         actionFont.setWeight(QFont::Medium);
         for (int i = 0; i < MouseMenuActionCount; ++i) {
-            const QRect row(14, 121 + i * 55, width - 28, 49);
+            const QRect row(12, 80 + i * 47, width - 24, 43);
             const bool selected = i == m_MouseMenuSelection;
             if (selected) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(accentColor);
-                painter.drawRoundedRect(row, 13, 13);
+                painter.drawRoundedRect(row, 10, 10);
+                painter.setPen(QPen(QColor("#10243a"), 2));
+                const QPoint center = row.center() + QPoint(row.width() / 2 - 22, 0);
+                painter.drawLine(center + QPoint(-3, -5), center + QPoint(2, 0));
+                painter.drawLine(center + QPoint(2, 0), center + QPoint(-3, 5));
             }
-            drawText(row.adjusted(15, 0, -15, 0), actions[i], actionFont,
-                     selected ? QColor("#142d43") : textColor);
+            drawText(row.adjusted(14, 0, -36, 0), actions[i], actionFont,
+                     selected ? QColor("#10243a") : textColor);
         }
-
-        drawText(QRect(24, 353, width - 48, 24),
-                 QCoreApplication::translate("MouseModeOverlay", "RB / R1    Next window"), hintFont, secondaryColor);
-        drawText(QRect(24, 380, width - 48, 24),
-                 QCoreApplication::translate("MouseModeOverlay", "LB / L1    Previous window"), hintFont, secondaryColor);
-        drawText(QRect(24, 415, width - 48, 24),
-                 QCoreApplication::translate("MouseModeOverlay", "A / Cross  Select     B / Circle  Close"), hintFont, accentColor);
-    }
-    else {
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(accentColor);
-        painter.drawRoundedRect(QRectF(18, 24, 56, 56), 17, 17);
-        painter.setBrush(QColor("#142d43"));
-        painter.save();
-        painter.translate(34, 35);
-        painter.drawPolygon(QPolygonF({
-            QPointF(0, 0), QPointF(24, 22), QPointF(13, 22), QPointF(17, 31),
-            QPointF(11, 34), QPointF(7, 24), QPointF(0, 30),
-        }));
-        painter.restore();
-
-        drawText(QRect(92, 10, width - 108, 44), title, titleFont, textColor);
-        drawText(QRect(92, 53, width - 108, 40), name, nameFont, secondaryColor);
+        painter.setPen(QColor("#304156"));
+        painter.drawLine(24, 322, width - 24, 322);
+        drawText(QRect(24, 330, width - 48, 22),
+                 QCoreApplication::translate("MouseModeOverlay", "LB / RB    Switch windows"), hintFont, secondaryColor);
+        drawText(QRect(24, 354, width - 48, 22),
+                 QCoreApplication::translate("MouseModeOverlay", "A / Cross    Select       B / Circle    Close"), hintFont, accentColor);
     }
     return surface;
 }

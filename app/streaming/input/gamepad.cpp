@@ -486,6 +486,12 @@ void SdlInputHandler::handleGamepadMouseButton(GamepadState& state, int button, 
         }
         case SDL_CONTROLLER_BUTTON_A:
             switch (m_GamepadMouseMenuSelection) {
+            case Overlay::MouseMenuDebug: {
+                closeGamepadMouseMenu();
+                auto& overlays = Session::get()->getOverlayManager();
+                overlays.setOverlayState(Overlay::OverlayDebug, !overlays.isOverlayEnabled(Overlay::OverlayDebug));
+                break;
+            }
             case Overlay::MouseMenuReturnToMoonlight:
                 closeGamepadMouseMenu();
                 requestStreamExit();
@@ -513,7 +519,7 @@ void SdlInputHandler::handleGamepadMouseButton(GamepadState& state, int button, 
             updateGamepadMouseButton(state, mouseButton, false);
         }
         m_GamepadMouseMenuOwner = &state;
-        m_GamepadMouseMenuSelection = Overlay::MouseMenuReturnToMoonlight;
+        m_GamepadMouseMenuSelection = Overlay::MouseMenuReturnToGamepad;
         m_GamepadMouseMenuStarted = SDL_GetTicks();
         m_GamepadMouseMenuAnimating = true;
         updateGamepadMouseMenu(0.0f);
@@ -1287,14 +1293,19 @@ QString SdlInputHandler::getUnmappedGamepads()
 {
     QString ret;
 
+    // UI navigation already loaded the mapping database during normal startup.
+    const bool alreadyInitialized = SDL_WasInit(SDL_INIT_GAMECONTROLLER) != 0;
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                      "SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) failed: %s",
                      SDL_GetError());
+        return ret;
     }
 
-    MappingManager mappingManager;
-    mappingManager.applyMappings();
+    if (!alreadyInitialized) {
+        MappingManager mappingManager;
+        mappingManager.applyMappings();
+    }
 
     int numJoysticks = SDL_NumJoysticks();
     for (int i = 0; i < numJoysticks; i++) {

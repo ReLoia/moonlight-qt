@@ -30,10 +30,11 @@ constexpr bool isGamepadCursor(int type)
 }
 
 enum MouseMenuAction {
-    MouseMenuReturnToMoonlight,
     MouseMenuReturnToGamepad,
     MouseMenuSendCtrlAltDelete,
     MouseMenuSendWinR,
+    MouseMenuDebug,
+    MouseMenuReturnToMoonlight,
     MouseMenuActionCount
 };
 
@@ -85,7 +86,7 @@ private:
     } m_Overlays[OverlayMax];
     IOverlayRenderer* m_Renderer;
     QByteArray m_FontData;
-    MouseMenuAction m_MouseMenuSelection = MouseMenuReturnToMoonlight;
+    MouseMenuAction m_MouseMenuSelection = MouseMenuReturnToGamepad;
     float m_MouseMenuProgress = 1.0f;
     qreal m_MouseOverlayScale = 1.0;
     SDL_Point m_MouseOverlayViewport = {};
