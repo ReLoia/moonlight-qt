@@ -8,6 +8,9 @@
 
 #include <QtMath>
 #include <cmath>
+#include <algorithm>
+#include <stdlib.h>
+#include <string.h>
 
 // How long the Start button must be pressed to toggle mouse emulation
 #define MOUSE_EMULATION_LONG_PRESS_TIME 750
@@ -77,52 +80,83 @@ SdlInputHandler::findStateForGamepad(SDL_JoystickID id)
     return nullptr;
 }
 
-void SdlInputHandler::sendGamepadState(GamepadState* state)
+void SdlInputHandler::releaseAllEmulatedMouseButtons()
 {
-    SDL_assert(m_GamepadMask == 0x1 || m_MultiController);
+    for (auto& pad : m_GamepadState) {
+        if (pad.mouseEmulation) {
+            for (int button = BUTTON_LEFT; button <= BUTTON_MIDDLE; button++) {
+                updateGamepadMouseButton(pad, button, false);
+            }
+        }
+    }
+    resetTouchState();
+}
 
+static int getGamepadButtons(GamepadState* state)
+{
     // Handle Select+PS as the clickpad button on PS4/5 controllers without a clickpad mapping
     int buttons = state->buttons;
     if (state->clickpadButtonEmulationEnabled) {
         if (state->buttons == (BACK_FLAG | SPECIAL_FLAG)) {
-            buttons = MISC_FLAG;
+            buttons = TOUCHPAD_FLAG;
             state->emulatedClickpadButtonDown = true;
         }
         else if (state->emulatedClickpadButtonDown) {
-            buttons &= ~MISC_FLAG;
+            buttons &= ~TOUCHPAD_FLAG;
             state->emulatedClickpadButtonDown = false;
         }
     }
 
-    unsigned char lt = state->lt;
-    unsigned char rt = state->rt;
-    short lsX = state->lsX;
-    short lsY = state->lsY;
-    short rsX = state->rsX;
-    short rsY = state->rsY;
+    return buttons;
+}
 
-    // When in single controller mode, merge all gamepad state together
-    if (!m_MultiController) {
+static void mergeStick(short& x, short& y, short otherX, short otherY)
+{
+    // Compare squared deflection in 64-bit math to avoid overflow on -32768
+    // and avoid letting minor drift on one axis override larger deflection on the other.
+    if ((int64_t)x * x + (int64_t)y * y < (int64_t)otherX * otherX + (int64_t)otherY * otherY) {
+        x = otherX;
+        y = otherY;
+    }
+}
+
+void SdlInputHandler::sendGamepadState(GamepadState* state)
+{
+    SDL_assert(m_GamepadMask == 0x1 || m_MultiController);
+
+    int buttons = 0;
+    unsigned char lt = 0;
+    unsigned char rt = 0;
+    short lsX = 0;
+    short lsY = 0;
+    short rsX = 0;
+    short rsY = 0;
+
+    if (m_MultiController) {
+        if (!state->mouseEmulation) {
+            buttons = getGamepadButtons(state);
+            lt = state->lt;
+            rt = state->rt;
+            lsX = state->lsX;
+            lsY = state->lsY;
+            rsX = state->rsX;
+            rsY = state->rsY;
+        }
+    }
+    else {
+        // When in single controller mode, merge all active gamepad state together
         for (int i = 0; i < MAX_GAMEPADS; i++) {
-            if (m_GamepadState[i].index == state->index && !m_GamepadState[i].mouseEmulation) {
-                buttons |= m_GamepadState[i].buttons;
-                if (lt < m_GamepadState[i].lt) {
-                    lt = m_GamepadState[i].lt;
-                }
-                if (rt < m_GamepadState[i].rt) {
-                    rt = m_GamepadState[i].rt;
-                }
+            GamepadState* other = &m_GamepadState[i];
+            if (other->controller == nullptr || other->mouseEmulation) {
+                continue;
+            }
 
-                // We use abs() here instead of qAbs() for get proper integer promotion to
-                // correctly handle abs(-32768), which is not representable in a short.
-                if (abs(lsX) < abs(m_GamepadState[i].lsX) || abs(lsY) < abs(m_GamepadState[i].lsY)) {
-                    lsX = m_GamepadState[i].lsX;
-                    lsY = m_GamepadState[i].lsY;
-                }
-                if (abs(rsX) < abs(m_GamepadState[i].rsX) || abs(rsY) < abs(m_GamepadState[i].rsY)) {
-                    rsX = m_GamepadState[i].rsX;
-                    rsY = m_GamepadState[i].rsY;
-                }
+            if (other->index == state->index) {
+                buttons |= getGamepadButtons(other);
+                lt = qMax(lt, other->lt);
+                rt = qMax(rt, other->rt);
+                mergeStick(lsX, lsY, other->lsX, other->lsY);
+                mergeStick(rsX, rsY, other->rsX, other->rsY);
             }
         }
     }
@@ -269,11 +303,13 @@ void SdlInputHandler::handleControllerAxisEvent(SDL_ControllerAxisEvent* event)
                 SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                             "Unhandled controller axis: %d",
                             event->axis);
-                return;
+                break;
         }
 
-        // Check for another event to batch with
-        if (SDL_PeepEvents(&nextEvent, 1, SDL_PEEKEVENT, SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERAXISMOTION) <= 0) {
+        // Only batch consecutive axis motion events for this gamepad so we don't
+        // reorder axis updates past intervening button or device events.
+        if (SDL_PeepEvents(&nextEvent, 1, SDL_PEEKEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) <= 0 ||
+                nextEvent.type != SDL_CONTROLLERAXISMOTION) {
             break;
         }
 
@@ -284,7 +320,7 @@ void SdlInputHandler::handleControllerAxisEvent(SDL_ControllerAxisEvent* event)
         }
 
         // Remove the next event to batch
-        SDL_PeepEvents(&nextEvent, 1, SDL_GETEVENT, SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERAXISMOTION);
+        SDL_PeepEvents(&nextEvent, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT);
     }
 
     // Only send the gamepad state to the host if it's not in mouse emulation mode
@@ -391,9 +427,7 @@ void SdlInputHandler::setGamepadMouseMode(GamepadState& state, bool enabled)
     if (enabled) {
         // Center the host's virtual pad before routing this controller to the mouse.
         state.mouseEmulation = true;
-        GamepadState neutral = {};
-        neutral.index = state.index;
-        sendGamepadState(&neutral);
+        sendGamepadState(&state);
         if (m_GamepadMouseCount == 0) {
             m_NextGamepadMouseTick = SDL_GetTicks();
         }
@@ -710,417 +744,463 @@ void SdlInputHandler::handleJoystickBatteryEvent(SDL_JoyBatteryEvent* event)
 
 #endif
 
-void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* event)
+void SdlInputHandler::reconcileGamepadMask()
+{
+    if (!m_MultiController) {
+        return;
+    }
+
+    // Wait until all queued controller arrival events have been processed before
+    // pruning any pre-populated bits from m_GamepadMask.
+    SDL_Event pendingAdd;
+    if (SDL_PeepEvents(&pendingAdd, 1, SDL_PEEKEVENT, SDL_CONTROLLERDEVICEADDED, SDL_CONTROLLERDEVICEADDED) != 0) {
+        return;
+    }
+
+    int actualMask = 0;
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller != nullptr) {
+            actualMask |= (1 << m_GamepadState[i].index);
+        }
+    }
+
+    int staleMask = m_GamepadMask & ~actualMask;
+    if (staleMask != 0) {
+        m_GamepadMask = actualMask;
+        for (int i = 0; i < MAX_GAMEPADS; i++) {
+            if (staleMask & (1 << i)) {
+                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                            "Clearing stale gamepad %d from mask",
+                            i);
+                LiSendMultiControllerEvent(i, m_GamepadMask,
+                                           0, 0, 0, 0, 0, 0, 0);
+            }
+        }
+    }
+}
+
+void SdlInputHandler::handleControllerDeviceAdded(SDL_ControllerDeviceEvent* event)
 {
     GamepadState* state;
+    int i;
+    const char* name;
+    SDL_GameController* controller;
+    const char* mapping;
+    char guidStr[33];
+    uint32_t hapticCaps;
 
-    if (event->type == SDL_CONTROLLERDEVICEADDED) {
-        int i;
-        const char* name;
-        SDL_GameController* controller;
-        const char* mapping;
-        char guidStr[33];
-        uint32_t hapticCaps;
+    controller = SDL_GameControllerOpen(event->which);
+    if (controller == NULL) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                     "Failed to open gamepad: %s",
+                     SDL_GetError());
+        return;
+    }
 
-        controller = SDL_GameControllerOpen(event->which);
-        if (controller == NULL) {
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-                         "Failed to open gamepad: %s",
-                         SDL_GetError());
-            return;
-        }
-
-        // SDL_CONTROLLERDEVICEADDED can be reported multiple times for the same
-        // gamepad in rare cases, because SDL doesn't fixup the device index in
-        // the SDL_CONTROLLERDEVICEADDED event if an unopened gamepad disappears
-        // before we've processed the add event.
-        for (int i = 0; i < MAX_GAMEPADS; i++) {
-            if (m_GamepadState[i].controller == controller) {
-                // We already have this controller open in a slot. This can happen
-                // if a stale device index in a queued ADD event resolves to a
-                // different physical device that we've already opened. Reconcile
-                // by closing the duplicate handle and keeping the existing slot.
-                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                            "Received duplicate add event for controller index: %d (already in slot %d)",
-                            event->which, i);
-                SDL_GameControllerClose(controller);
-                return;
-            }
-        }
-
-        // Get the device GUID for the ignore-list check and identity fallback
-        SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(SDL_GameControllerGetJoystick(controller)),
-                                  guidStr, sizeof(guidStr));
-        QString guid = QString::fromLatin1(guidStr);
-
-        // Devices on the ignore list are dropped before we build an identity
-        // key for them, so they can never claim a key or a player slot.
-        // NB: getAttachedGamepadMask() performs these checks in the same order
-        // so both paths agree on the identity key and the slot of every pad.
-        if (m_IgnoreDeviceGuids.contains(guid, Qt::CaseInsensitive))
-        {
-            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                        "Skipping ignored device with GUID: %s",
-                        guidStr);
+    // SDL_CONTROLLERDEVICEADDED can be reported multiple times for the same
+    // gamepad in rare cases, because SDL doesn't fixup the device index in
+    // the SDL_CONTROLLERDEVICEADDED event if an unopened gamepad disappears
+    // before we've processed the add event.
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller == controller) {
+            // We already have this controller open in a slot. This can happen
+            // if a stale device index in a queued ADD event resolves to a
+            // different physical device that we've already opened. Reconcile
+            // by closing the duplicate handle and keeping the existing slot.
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "Received duplicate add event for controller index: %d (already in slot %d)",
+                        event->which, i);
             SDL_GameControllerClose(controller);
             return;
         }
+    }
 
-        // Build a per-device identity key. Unlike the GUID, this can tell two
-        // controllers apart when they report identical VID/PID (for example,
-        // Bluetooth Xbox controllers on xpadneo, where every pad has the same
-        // fake IDs and SDL builds the same GUID for all of them).
-        GamepadIdentityValues identity = GamepadIdentity::query(SDL_GameControllerGetJoystick(controller));
-        QSet<QString> usedKeys;
-        for (int j = 0; j < MAX_GAMEPADS; j++) {
-            if (m_GamepadState[j].controller != NULL) {
-                usedKeys.insert(QString::fromLatin1(m_GamepadState[j].identityKey));
-            }
+    // Get the device GUID for the ignore-list check and identity fallback
+    SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(SDL_GameControllerGetJoystick(controller)),
+                              guidStr, sizeof(guidStr));
+    QString guid = QString::fromLatin1(guidStr);
+
+    // Devices on the ignore list are dropped before we build an identity
+    // key for them, so they can never claim a key or a player slot.
+    // NB: getAttachedGamepadMask() performs these checks in the same order
+    // so both paths agree on the identity key and the slot of every pad.
+    if (m_IgnoreDeviceGuids.contains(guid, Qt::CaseInsensitive))
+    {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Skipping ignored device with GUID: %s",
+                    guidStr);
+        SDL_GameControllerClose(controller);
+        return;
+    }
+
+    // Build a per-device identity key. Unlike the GUID, this can tell two
+    // controllers apart when they report identical VID/PID (for example,
+    // Bluetooth Xbox controllers on xpadneo, where every pad has the same
+    // fake IDs and SDL builds the same GUID for all of them).
+    GamepadIdentityValues identity = GamepadIdentity::query(SDL_GameControllerGetJoystick(controller));
+    QSet<QString> usedKeys;
+    for (int j = 0; j < MAX_GAMEPADS; j++) {
+        if (m_GamepadState[j].controller != NULL) {
+            usedKeys.insert(QString::fromLatin1(m_GamepadState[j].identityKey));
         }
-        QString deviceKey = GamepadIdentity::buildKey(identity, usedKeys, guid);
+    }
+    QString deviceKey = GamepadIdentity::buildKey(identity, usedKeys, guid);
 
-        // Controllers the user disconnected from the controller sidebar must
-        // never be assigned a player slot, because the host would otherwise
-        // see them as an extra (unexpected) player.
-        if (m_DisconnectedKeys.contains(deviceKey, Qt::CaseInsensitive)) {
-            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                        "Skipping disconnected gamepad with key: %s",
-                        deviceKey.toLatin1().constData());
-            SDL_GameControllerClose(controller);
-            return;
+    // Controllers the user disconnected from the controller sidebar must
+    // never be assigned a player slot, because the host would otherwise
+    // see them as an extra (unexpected) player.
+    if (m_DisconnectedKeys.contains(deviceKey, Qt::CaseInsensitive)) {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Skipping disconnected gamepad with key: %s",
+                    deviceKey.toLatin1().constData());
+        SDL_GameControllerClose(controller);
+        return;
+    }
+
+    // Ask the shared slot assignment logic where this pad belongs. It uses
+    // the same rules (player order -> sticky slot -> arrival order) as
+    // getAttachedGamepadMask(), so the mask we reported to the host at
+    // launch matches the player index we use from now on.
+    bool takenSlots[MAX_GAMEPADS];
+    for (int j = 0; j < MAX_GAMEPADS; j++) {
+        takenSlots[j] = m_GamepadState[j].controller != NULL;
+    }
+    i = chooseGamepadSlot(deviceKey, guid, takenSlots);
+
+    if (i >= MAX_GAMEPADS) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                     "No open gamepad slots found!");
+        SDL_GameControllerClose(controller);
+        return;
+    }
+
+    // Remember the identity key -> slot mapping for sticky assignment on re-add
+    if (m_MultiController) {
+        if (usedKeys.contains(deviceKey)) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "Player %d shares a device identity with another connected gamepad; reconnect order can affect assignment",
+                        i + 1);
         }
-
-        // Ask the shared slot assignment logic where this pad belongs. It uses
-        // the same rules (player order -> sticky slot -> arrival order) as
-        // getAttachedGamepadMask(), so the mask we reported to the host at
-        // launch matches the player index we use from now on.
-        bool takenSlots[MAX_GAMEPADS];
-        for (int j = 0; j < MAX_GAMEPADS; j++) {
-            takenSlots[j] = m_GamepadState[j].controller != NULL;
+        else {
+            // A second pad with the same identity still gets its own active
+            // slot. It must leave the first pad's remembered slot intact.
+            m_DeviceKeyToSlot[deviceKey] = i;
+            recordSlotBinding(deviceKey, i);
         }
-        i = chooseGamepadSlot(deviceKey, guid, takenSlots);
+    }
 
-        if (i >= MAX_GAMEPADS) {
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-                         "No open gamepad slots found!");
-            SDL_GameControllerClose(controller);
-            return;
-        }
-
-        // Remember the identity key -> slot mapping for sticky assignment on re-add
-        if (m_MultiController) {
-            if (usedKeys.contains(deviceKey)) {
-                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                            "Player %d shares a device identity with another connected gamepad; reconnect order can affect assignment",
-                            i + 1);
-            }
-            else {
-                // A second pad with the same identity still gets its own active
-                // slot. It must leave the first pad's remembered slot intact.
-                m_DeviceKeyToSlot[deviceKey] = i;
-                recordSlotBinding(deviceKey, i);
-            }
-        }
-
-        state = &m_GamepadState[i];
-        qstrncpy(state->identityKey, deviceKey.toLatin1().constData(), sizeof(state->identityKey));
-        if (m_MultiController) {
-            state->index = i;
+    state = &m_GamepadState[i];
+    qstrncpy(state->identityKey, deviceKey.toLatin1().constData(), sizeof(state->identityKey));
+    if (m_MultiController) {
+        state->index = i;
 
 #if SDL_VERSION_ATLEAST(2, 0, 12)
-            // This will change indicators on the controller to show the assigned
-            // player index. For Xbox 360 controllers, that means updating the LED
-            // ring to light up the corresponding quadrant for this player.
-            SDL_GameControllerSetPlayerIndex(controller, state->index);
+        // This will change indicators on the controller to show the assigned
+        // player index. For Xbox 360 controllers, that means updating the LED
+        // ring to light up the corresponding quadrant for this player.
+        SDL_GameControllerSetPlayerIndex(controller, state->index);
 #endif
-        }
-        else {
-            // Always player 1 in single controller mode
-            state->index = 0;
-        }
+    }
+    else {
+        // Always player 1 in single controller mode
+        state->index = 0;
+    }
 
-        state->controller = controller;
-        state->jsId = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(state->controller));
+    state->controller = controller;
+    state->jsId = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(state->controller));
 
-        hapticCaps = 0;
+    hapticCaps = 0;
 #if SDL_VERSION_ATLEAST(2, 0, 18)
-        hapticCaps |= SDL_GameControllerHasRumble(controller) ? ML_HAPTIC_GC_RUMBLE : 0;
-        hapticCaps |= SDL_GameControllerHasRumbleTriggers(controller) ? ML_HAPTIC_GC_TRIGGER_RUMBLE : 0;
+    hapticCaps |= SDL_GameControllerHasRumble(controller) ? ML_HAPTIC_GC_RUMBLE : 0;
+    hapticCaps |= SDL_GameControllerHasRumbleTriggers(controller) ? ML_HAPTIC_GC_TRIGGER_RUMBLE : 0;
 #elif SDL_VERSION_ATLEAST(2, 0, 9)
-        // Perform a tiny rumbles to see if haptics are supported.
-        // NB: We cannot use zeros for rumble intensity or SDL will not actually call the JS driver
-        // and we'll get a (potentially false) success value returned.
-        hapticCaps |= SDL_GameControllerRumble(controller, 1, 1, 1) == 0 ? ML_HAPTIC_GC_RUMBLE : 0;
+    // Perform a tiny rumbles to see if haptics are supported.
+    // NB: We cannot use zeros for rumble intensity or SDL will not actually call the JS driver
+    // and we'll get a (potentially false) success value returned.
+    hapticCaps |= SDL_GameControllerRumble(controller, 1, 1, 1) == 0 ? ML_HAPTIC_GC_RUMBLE : 0;
 #if SDL_VERSION_ATLEAST(2, 0, 14)
-        hapticCaps |= SDL_GameControllerRumbleTriggers(controller, 1, 1, 1) == 0 ? ML_HAPTIC_GC_TRIGGER_RUMBLE : 0;
+    hapticCaps |= SDL_GameControllerRumbleTriggers(controller, 1, 1, 1) == 0 ? ML_HAPTIC_GC_TRIGGER_RUMBLE : 0;
 #endif
 #else
-        state->haptic = SDL_HapticOpenFromJoystick(SDL_GameControllerGetJoystick(state->controller));
-        state->hapticEffectId = -1;
-        state->hapticMethod = GAMEPAD_HAPTIC_METHOD_NONE;
-        if (state->haptic != nullptr) {
-            // Query for supported haptic effects
-            hapticCaps = SDL_HapticQuery(state->haptic);
-            hapticCaps |= SDL_HapticRumbleSupported(state->haptic) ?
-                            ML_HAPTIC_SIMPLE_RUMBLE : 0;
+    state->haptic = SDL_HapticOpenFromJoystick(SDL_GameControllerGetJoystick(state->controller));
+    state->hapticEffectId = -1;
+    state->hapticMethod = GAMEPAD_HAPTIC_METHOD_NONE;
+    if (state->haptic != nullptr) {
+        // Query for supported haptic effects
+        hapticCaps = SDL_HapticQuery(state->haptic);
+        hapticCaps |= SDL_HapticRumbleSupported(state->haptic) ?
+                        ML_HAPTIC_SIMPLE_RUMBLE : 0;
 
-            if ((SDL_HapticQuery(state->haptic) & SDL_HAPTIC_LEFTRIGHT) == 0) {
-                if (SDL_HapticRumbleSupported(state->haptic)) {
-                    if (SDL_HapticRumbleInit(state->haptic) == 0) {
-                        state->hapticMethod = GAMEPAD_HAPTIC_METHOD_SIMPLERUMBLE;
-                    }
+        if ((SDL_HapticQuery(state->haptic) & SDL_HAPTIC_LEFTRIGHT) == 0) {
+            if (SDL_HapticRumbleSupported(state->haptic)) {
+                if (SDL_HapticRumbleInit(state->haptic) == 0) {
+                    state->hapticMethod = GAMEPAD_HAPTIC_METHOD_SIMPLERUMBLE;
                 }
-                if (state->hapticMethod == GAMEPAD_HAPTIC_METHOD_NONE) {
-                    SDL_HapticClose(state->haptic);
-                    state->haptic = nullptr;
-                }
-            } else {
-                state->hapticMethod = GAMEPAD_HAPTIC_METHOD_LEFTRIGHT;
+            }
+            if (state->hapticMethod == GAMEPAD_HAPTIC_METHOD_NONE) {
+                SDL_HapticClose(state->haptic);
+                state->haptic = nullptr;
+            }
+        } else {
+            state->hapticMethod = GAMEPAD_HAPTIC_METHOD_LEFTRIGHT;
+        }
+    }
+    else {
+        hapticCaps = 0;
+    }
+#endif
+
+    mapping = SDL_GameControllerMapping(state->controller);
+    name = SDL_GameControllerName(state->controller);
+
+    uint16_t vendorId = SDL_GameControllerGetVendor(state->controller);
+    uint16_t productId = SDL_GameControllerGetProduct(state->controller);
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                "Gamepad %d (player %d) is: %s (VID/PID: 0x%.4x/0x%.4x) (haptic capabilities: 0x%x) (mapping: %s -> %s)",
+                i,
+                state->index + 1,
+                name != nullptr ? name : "<null>",
+                vendorId,
+                productId,
+                hapticCaps,
+                guidStr,
+                mapping != nullptr ? mapping : "<null>");
+    if (mapping != nullptr) {
+        SDL_free((void*)mapping);
+    }
+
+    // Log the identity details used to tell identical-GUID controllers apart.
+    // The device path also reveals the driver in use: /dev/hidrawN means
+    // SDL's HIDAPI driver claimed the pad, /dev/input/eventN means evdev
+    // (which is what happens for xpadneo devices on Linux).
+    uint16_t productVersion = 0;
+#if SDL_VERSION_ATLEAST(2, 0, 9)
+    productVersion = SDL_GameControllerGetProductVersion(state->controller);
+#endif
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                "Gamepad %d identity: key: %s | serial: %s | uniq: %s | path: %s | instance ID: %d | product version: 0x%.4x",
+                i,
+                deviceKey.toLatin1().constData(),
+                identity.serial.isEmpty() ? "<empty>" : identity.serial.toLatin1().constData(),
+                identity.uniq.isEmpty() ? "<empty>" : identity.uniq.toLatin1().constData(),
+                identity.path.isEmpty() ? "<empty>" : identity.path.toLatin1().constData(),
+                (int)state->jsId,
+                productVersion);
+
+    // Add this gamepad to the gamepad mask
+    if (m_MultiController) {
+        // NB: Don't assert that it's unset here because we will already
+        // have the mask set for initially attached gamepads to avoid confusing
+        // apps running on the host.
+        m_GamepadMask |= (1 << state->index);
+    }
+    else {
+        SDL_assert(m_GamepadMask == 0x1);
+    }
+
+    SDL_JoystickPowerLevel powerLevel = SDL_JoystickCurrentPowerLevel(SDL_GameControllerGetJoystick(state->controller));
+
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+    // On SDL 2.0.14 and later, we can provide enhanced controller information to the host PC
+    // for it to use as a hint for the type of controller to emulate.
+    uint32_t supportedButtonFlags = 0;
+    for (int i = 0; i < (int)SDL_arraysize(k_ButtonMap); i++) {
+        if (SDL_GameControllerHasButton(state->controller, (SDL_GameControllerButton)i)) {
+            supportedButtonFlags |= k_ButtonMap[i];
+        }
+    }
+
+    uint32_t capabilities = 0;
+    if (SDL_GameControllerGetBindForAxis(state->controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT).bindType == SDL_CONTROLLER_BINDTYPE_AXIS ||
+        SDL_GameControllerGetBindForAxis(state->controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT).bindType == SDL_CONTROLLER_BINDTYPE_AXIS) {
+        // We assume these are analog triggers if the binding is to an axis rather than a button
+        capabilities |= LI_CCAP_ANALOG_TRIGGERS;
+    }
+    if (hapticCaps & ML_HAPTIC_GC_RUMBLE) {
+        capabilities |= LI_CCAP_RUMBLE;
+    }
+    if (hapticCaps & ML_HAPTIC_GC_TRIGGER_RUMBLE) {
+        capabilities |= LI_CCAP_TRIGGER_RUMBLE;
+    }
+    if (SDL_GameControllerGetNumTouchpads(state->controller) > 0) {
+        capabilities |= LI_CCAP_TOUCHPAD;
+        if (SDL_GameControllerGetNumTouchpads(state->controller) > 1) {
+            capabilities |= LI_CCAP_DUAL_TOUCHPAD;
+        }
+    }
+    if (SDL_GameControllerHasSensor(state->controller, SDL_SENSOR_ACCEL)) {
+        capabilities |= LI_CCAP_ACCEL;
+    }
+    if (SDL_GameControllerHasSensor(state->controller, SDL_SENSOR_GYRO)) {
+        capabilities |= LI_CCAP_GYRO;
+    }
+    if (powerLevel != SDL_JOYSTICK_POWER_UNKNOWN || SDL_VERSION_ATLEAST(2, 24, 0)) {
+        capabilities |= LI_CCAP_BATTERY_STATE;
+    }
+    if (SDL_GameControllerHasLED(state->controller)) {
+        capabilities |= LI_CCAP_RGB_LED;
+    }
+
+    uint8_t type;
+    switch (SDL_GameControllerGetType(state->controller)) {
+    case SDL_CONTROLLER_TYPE_XBOX360:
+    case SDL_CONTROLLER_TYPE_XBOXONE:
+        type = LI_CTYPE_XBOX;
+        break;
+    case SDL_CONTROLLER_TYPE_PS3:
+    case SDL_CONTROLLER_TYPE_PS4:
+    case SDL_CONTROLLER_TYPE_PS5:
+        type = LI_CTYPE_PS;
+        break;
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+#endif
+        type = LI_CTYPE_NINTENDO;
+        break;
+    default:
+        // These Steam Controller VID/PID combos come from SDL's controller_list.h
+        // TODO: Use SDL_GAMEPAD_TYPE_STEAM on SDL 3.6+
+        if (vendorId == 0x28de) {
+            switch (productId) {
+            case 0x1101:
+            case 0x1102:
+            case 0x1105:
+            case 0x1106:
+            case 0x1142:
+            case 0x1201:
+            case 0x1202:
+            case 0x1205:
+            case 0x1302:
+            case 0x1303:
+            case 0x1304:
+            case 0x1305:
+                type = LI_CTYPE_STEAM;
+                break;
+            default:
+                type = LI_CTYPE_UNKNOWN;
+                break;
             }
         }
         else {
-            hapticCaps = 0;
+            type = LI_CTYPE_UNKNOWN;
+        }
+        break;
+    }
+
+    // If this is a PlayStation controller that doesn't have a touchpad button mapped,
+    // we'll allow the Select+PS button combo to act as the touchpad.
+    state->clickpadButtonEmulationEnabled =
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+        SDL_GameControllerGetBindForButton(state->controller, SDL_CONTROLLER_BUTTON_TOUCHPAD).bindType == SDL_CONTROLLER_BINDTYPE_NONE &&
+#endif
+        type == LI_CTYPE_PS;
+
+    LiSendControllerArrivalEvent(state->index, m_GamepadMask, type, supportedButtonFlags, capabilities);
+#else
+
+    // Send an empty event to tell the PC we've arrived
+    sendGamepadState(state);
+#endif
+
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                "Gamepad assigned: SDL instance %d, player %d, active host mask 0x%04x",
+                int(state->jsId), state->index + 1, m_GamepadMask);
+
+    // Send a power level if it's known at this time
+    if (powerLevel != SDL_JOYSTICK_POWER_UNKNOWN) {
+        sendGamepadBatteryState(state, powerLevel);
+    }
+
+    // Show a transient "Xbox Controller -> Player 2" overlay so players
+    // immediately know which physical pad was assigned which slot.
+    if (Session::get() != nullptr) {
+        Session::get()->notifyControllerSlotChanged(m_MultiController ? state->index : -1,
+                                                    name != nullptr ? QString::fromUtf8(name) : QString(),
+                                                    true);
+    }
+}
+
+void SdlInputHandler::handleControllerDeviceRemoved(SDL_ControllerDeviceEvent* event)
+{
+    GamepadState* state = findStateForGamepad(event->which);
+    if (state != NULL) {
+        if (state->mouseEmulation) {
+            setGamepadMouseMode(*state, false);
+        }
+
+        // Remember the identity key and name before closing the controller
+        // so we can clear the sticky mapping and notify the overlay. The
+        // key tells identical-GUID devices apart.
+        QString deviceKey = QString::fromLatin1(state->identityKey);
+        const char* removedName = SDL_GameControllerName(state->controller);
+        QString removedNameString = removedName != nullptr ? QString::fromUtf8(removedName) : QString();
+        int removedIndex = state->index;
+
+        SDL_GameControllerClose(state->controller);
+
+#if !SDL_VERSION_ATLEAST(2, 0, 9)
+        if (state->haptic != nullptr) {
+            SDL_HapticClose(state->haptic);
         }
 #endif
 
-        mapping = SDL_GameControllerMapping(state->controller);
-        name = SDL_GameControllerName(state->controller);
-
-        uint16_t vendorId = SDL_GameControllerGetVendor(state->controller);
-        uint16_t productId = SDL_GameControllerGetProduct(state->controller);
-        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                    "Gamepad %d (player %d) is: %s (VID/PID: 0x%.4x/0x%.4x) (haptic capabilities: 0x%x) (mapping: %s -> %s)",
-                    i,
-                    state->index + 1,
-                    name != nullptr ? name : "<null>",
-                    vendorId,
-                    productId,
-                    hapticCaps,
-                    guidStr,
-                    mapping != nullptr ? mapping : "<null>");
-        if (mapping != nullptr) {
-            SDL_free((void*)mapping);
-        }
-
-        // Log the identity details used to tell identical-GUID controllers apart.
-        // The device path also reveals the driver in use: /dev/hidrawN means
-        // SDL's HIDAPI driver claimed the pad, /dev/input/eventN means evdev
-        // (which is what happens for xpadneo devices on Linux).
-        uint16_t productVersion = 0;
-#if SDL_VERSION_ATLEAST(2, 0, 9)
-        productVersion = SDL_GameControllerGetProductVersion(state->controller);
-#endif
-        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                    "Gamepad %d identity: key: %s | serial: %s | uniq: %s | path: %s | instance ID: %d | product version: 0x%.4x",
-                    i,
-                    deviceKey.toLatin1().constData(),
-                    identity.serial.isEmpty() ? "<empty>" : identity.serial.toLatin1().constData(),
-                    identity.uniq.isEmpty() ? "<empty>" : identity.uniq.toLatin1().constData(),
-                    identity.path.isEmpty() ? "<empty>" : identity.path.toLatin1().constData(),
-                    (int)state->jsId,
-                    productVersion);
-
-        // Add this gamepad to the gamepad mask
+        // Remove this from the gamepad mask in MC-mode
         if (m_MultiController) {
-            // NB: Don't assert that it's unset here because we will already
-            // have the mask set for initially attached gamepads to avoid confusing
-            // apps running on the host.
-            m_GamepadMask |= (1 << state->index);
+            SDL_assert(m_GamepadMask & (1 << state->index));
+            m_GamepadMask &= ~(1 << state->index);
+
+            // Clear the sticky identity key->slot mapping for this device.
+            // Only remove the mapping if it points to the slot being freed,
+            // in case a different device has since claimed that key's slot.
+            if (m_DeviceKeyToSlot.value(deviceKey) == state->index) {
+                m_DeviceKeyToSlot.remove(deviceKey);
+            }
         }
         else {
             SDL_assert(m_GamepadMask == 0x1);
         }
 
-        SDL_JoystickPowerLevel powerLevel = SDL_JoystickCurrentPowerLevel(SDL_GameControllerGetJoystick(state->controller));
-
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-        // On SDL 2.0.14 and later, we can provide enhanced controller information to the host PC
-        // for it to use as a hint for the type of controller to emulate.
-        uint32_t supportedButtonFlags = 0;
-        for (int i = 0; i < (int)SDL_arraysize(k_ButtonMap); i++) {
-            if (SDL_GameControllerHasButton(state->controller, (SDL_GameControllerButton)i)) {
-                supportedButtonFlags |= k_ButtonMap[i];
-            }
-        }
-
-        uint32_t capabilities = 0;
-        if (SDL_GameControllerGetBindForAxis(state->controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT).bindType == SDL_CONTROLLER_BINDTYPE_AXIS ||
-            SDL_GameControllerGetBindForAxis(state->controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT).bindType == SDL_CONTROLLER_BINDTYPE_AXIS) {
-            // We assume these are analog triggers if the binding is to an axis rather than a button
-            capabilities |= LI_CCAP_ANALOG_TRIGGERS;
-        }
-        if (hapticCaps & ML_HAPTIC_GC_RUMBLE) {
-            capabilities |= LI_CCAP_RUMBLE;
-        }
-        if (hapticCaps & ML_HAPTIC_GC_TRIGGER_RUMBLE) {
-            capabilities |= LI_CCAP_TRIGGER_RUMBLE;
-        }
-        if (SDL_GameControllerGetNumTouchpads(state->controller) > 0) {
-            capabilities |= LI_CCAP_TOUCHPAD;
-            if (SDL_GameControllerGetNumTouchpads(state->controller) > 1) {
-                capabilities |= LI_CCAP_DUAL_TOUCHPAD;
-            }
-        }
-        if (SDL_GameControllerHasSensor(state->controller, SDL_SENSOR_ACCEL)) {
-            capabilities |= LI_CCAP_ACCEL;
-        }
-        if (SDL_GameControllerHasSensor(state->controller, SDL_SENSOR_GYRO)) {
-            capabilities |= LI_CCAP_GYRO;
-        }
-        if (powerLevel != SDL_JOYSTICK_POWER_UNKNOWN || SDL_VERSION_ATLEAST(2, 24, 0)) {
-            capabilities |= LI_CCAP_BATTERY_STATE;
-        }
-        if (SDL_GameControllerHasLED(state->controller)) {
-            capabilities |= LI_CCAP_RGB_LED;
-        }
-
-        uint8_t type;
-        switch (SDL_GameControllerGetType(state->controller)) {
-        case SDL_CONTROLLER_TYPE_XBOX360:
-        case SDL_CONTROLLER_TYPE_XBOXONE:
-            type = LI_CTYPE_XBOX;
-            break;
-        case SDL_CONTROLLER_TYPE_PS3:
-        case SDL_CONTROLLER_TYPE_PS4:
-        case SDL_CONTROLLER_TYPE_PS5:
-            type = LI_CTYPE_PS;
-            break;
-        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
-#if SDL_VERSION_ATLEAST(2, 24, 0)
-        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
-        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
-        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-#endif
-            type = LI_CTYPE_NINTENDO;
-            break;
-        default:
-            // These Steam Controller VID/PID combos come from SDL's controller_list.h
-            // TODO: Use SDL_GAMEPAD_TYPE_STEAM on SDL 3.6+
-            if (vendorId == 0x28de) {
-                switch (productId) {
-                case 0x1101:
-                case 0x1102:
-                case 0x1105:
-                case 0x1106:
-                case 0x1142:
-                case 0x1201:
-                case 0x1202:
-                case 0x1205:
-                case 0x1302:
-                case 0x1303:
-                case 0x1304:
-                case 0x1305:
-                    type = LI_CTYPE_STEAM;
-                    break;
-                default:
-                    type = LI_CTYPE_UNKNOWN;
-                    break;
-                }
-            }
-            else {
-                type = LI_CTYPE_UNKNOWN;
-            }
-            break;
-        }
-
-        // If this is a PlayStation controller that doesn't have a touchpad button mapped,
-        // we'll allow the Select+PS button combo to act as the touchpad.
-        state->clickpadButtonEmulationEnabled =
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-            SDL_GameControllerGetBindForButton(state->controller, SDL_CONTROLLER_BUTTON_TOUCHPAD).bindType == SDL_CONTROLLER_BINDTYPE_NONE &&
-#endif
-            type == LI_CTYPE_PS;
-
-        LiSendControllerArrivalEvent(state->index, m_GamepadMask, type, supportedButtonFlags, capabilities);
-#else
-
-        // Send an empty event to tell the PC we've arrived
-        sendGamepadState(state);
-#endif
-
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                    "Gamepad assigned: SDL instance %d, player %d, active host mask 0x%04x",
+                    "Gamepad removed: SDL instance %d, player %d, active host mask 0x%04x",
                     int(state->jsId), state->index + 1, m_GamepadMask);
 
-        // Send a power level if it's known at this time
-        if (powerLevel != SDL_JOYSTICK_POWER_UNKNOWN) {
-            sendGamepadBatteryState(state, powerLevel);
-        }
+        // Send a final event to let the PC know this gamepad is gone
+        LiSendMultiControllerEvent(state->index, m_GamepadMask,
+                                   0, 0, 0, 0, 0, 0, 0);
 
-        // Show a transient "Xbox Controller -> Player 2" overlay so players
-        // immediately know which physical pad was assigned which slot.
+        // Clear all remaining state from this slot
+        SDL_memset(state, 0, sizeof(*state));
+
+        // Show a transient notification so players know which pad went
+        // away (and which player slot it held).
         if (Session::get() != nullptr) {
-            Session::get()->notifyControllerSlotChanged(m_MultiController ? state->index : -1,
-                                                        name != nullptr ? QString::fromUtf8(name) : QString(),
-                                                        true);
+            Session::get()->notifyControllerSlotChanged(m_MultiController ? removedIndex : -1,
+                                                        removedNameString,
+                                                        false);
         }
     }
+}
+
+void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* event)
+{
+    if (event->type == SDL_CONTROLLERDEVICEADDED) {
+        handleControllerDeviceAdded(event);
+    }
     else if (event->type == SDL_CONTROLLERDEVICEREMAPPED) {
-        state = findStateForGamepad(event->which);
+        auto state = findStateForGamepad(event->which);
         if (state != nullptr) {
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Gamepad remapped: SDL instance %d, player %d",
                         int(state->jsId), state->index + 1);
         }
     }
     else if (event->type == SDL_CONTROLLERDEVICEREMOVED) {
-        state = findStateForGamepad(event->which);
-        if (state != NULL) {
-            if (state->mouseEmulation) {
-                setGamepadMouseMode(*state, false);
-            }
-
-            // Remember the identity key and name before closing the controller
-            // so we can clear the sticky mapping and notify the overlay. The
-            // key tells identical-GUID devices apart.
-            QString deviceKey = QString::fromLatin1(state->identityKey);
-            const char* removedName = SDL_GameControllerName(state->controller);
-            QString removedNameString = removedName != nullptr ? QString::fromUtf8(removedName) : QString();
-            int removedIndex = state->index;
-
-            SDL_GameControllerClose(state->controller);
-
-#if !SDL_VERSION_ATLEAST(2, 0, 9)
-            if (state->haptic != nullptr) {
-                SDL_HapticClose(state->haptic);
-            }
-#endif
-
-            // Remove this from the gamepad mask in MC-mode
-            if (m_MultiController) {
-                SDL_assert(m_GamepadMask & (1 << state->index));
-                m_GamepadMask &= ~(1 << state->index);
-
-                // Clear the sticky identity key->slot mapping for this device.
-                // Only remove the mapping if it points to the slot being freed,
-                // in case a different device has since claimed that key's slot.
-                if (m_DeviceKeyToSlot.value(deviceKey) == state->index) {
-                    m_DeviceKeyToSlot.remove(deviceKey);
-                }
-            }
-            else {
-                SDL_assert(m_GamepadMask == 0x1);
-            }
-
-            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                        "Gamepad removed: SDL instance %d, player %d, active host mask 0x%04x",
-                        int(state->jsId), state->index + 1, m_GamepadMask);
-
-            // Send a final event to let the PC know this gamepad is gone
-            LiSendMultiControllerEvent(state->index, m_GamepadMask,
-                                       0, 0, 0, 0, 0, 0, 0);
-
-            // Clear all remaining state from this slot
-            SDL_memset(state, 0, sizeof(*state));
-
-            // Show a transient notification so players know which pad went
-            // away (and which player slot it held).
-            if (Session::get() != nullptr) {
-                Session::get()->notifyControllerSlotChanged(m_MultiController ? removedIndex : -1,
-                                                            removedNameString,
-                                                            false);
-            }
-        }
+        handleControllerDeviceRemoved(event);
     }
+
+    reconcileGamepadMask();
 }
 
 void SdlInputHandler::handleJoystickArrivalEvent(SDL_JoyDeviceEvent* event)
@@ -1159,55 +1239,60 @@ void SdlInputHandler::rumble(unsigned short controllerNumber, unsigned short low
         return;
     }
 
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller == nullptr || m_GamepadState[i].index != controllerNumber) {
+            continue;
+        }
+
 #if SDL_VERSION_ATLEAST(2, 0, 9)
-    if (m_GamepadState[controllerNumber].controller != nullptr) {
-        SDL_GameControllerRumble(m_GamepadState[controllerNumber].controller, lowFreqMotor, highFreqMotor, 30000);
-    }
+        SDL_GameControllerRumble(m_GamepadState[i].controller, lowFreqMotor, highFreqMotor, 30000);
 #else
-    // Check if the controller supports haptics (and if the controller exists at all)
-    SDL_Haptic* haptic = m_GamepadState[controllerNumber].haptic;
-    if (haptic == nullptr) {
-        return;
-    }
-
-    // Stop the last effect we played
-    if (m_GamepadState[controllerNumber].hapticMethod == GAMEPAD_HAPTIC_METHOD_LEFTRIGHT) {
-        if (m_GamepadState[controllerNumber].hapticEffectId >= 0) {
-            SDL_HapticDestroyEffect(haptic, m_GamepadState[controllerNumber].hapticEffectId);
+        // Check if the controller supports haptics (and if the controller exists at all)
+        SDL_Haptic* haptic = m_GamepadState[i].haptic;
+        if (haptic == nullptr) {
+            continue;
         }
-    } else if (m_GamepadState[controllerNumber].hapticMethod == GAMEPAD_HAPTIC_METHOD_SIMPLERUMBLE) {
-        SDL_HapticRumbleStop(haptic);
-    }
 
-    // If this callback is telling us to stop both motors, don't bother queuing a new effect
-    if (lowFreqMotor == 0 && highFreqMotor == 0) {
-        return;
-    }
-
-    if (m_GamepadState[controllerNumber].hapticMethod == GAMEPAD_HAPTIC_METHOD_LEFTRIGHT) {
-        SDL_HapticEffect effect;
-        SDL_memset(&effect, 0, sizeof(effect));
-        effect.type = SDL_HAPTIC_LEFTRIGHT;
-
-        // The effect should last until we are instructed to stop or change it
-        effect.leftright.length = SDL_HAPTIC_INFINITY;
-
-        // SDL haptics range from 0-32767 but XInput uses 0-65535, so divide by 2 to correct for SDL's scaling
-        effect.leftright.large_magnitude = lowFreqMotor / 2;
-        effect.leftright.small_magnitude = highFreqMotor / 2;
-
-        // Play the new effect
-        m_GamepadState[controllerNumber].hapticEffectId = SDL_HapticNewEffect(haptic, &effect);
-        if (m_GamepadState[controllerNumber].hapticEffectId >= 0) {
-            SDL_HapticRunEffect(haptic, m_GamepadState[controllerNumber].hapticEffectId, 1);
+        // Stop the last effect we played
+        if (m_GamepadState[i].hapticMethod == GAMEPAD_HAPTIC_METHOD_LEFTRIGHT) {
+            if (m_GamepadState[i].hapticEffectId >= 0) {
+                SDL_HapticDestroyEffect(haptic, m_GamepadState[i].hapticEffectId);
+                m_GamepadState[i].hapticEffectId = -1;
+            }
+        } else if (m_GamepadState[i].hapticMethod == GAMEPAD_HAPTIC_METHOD_SIMPLERUMBLE) {
+            SDL_HapticRumbleStop(haptic);
         }
-    } else if (m_GamepadState[controllerNumber].hapticMethod == GAMEPAD_HAPTIC_METHOD_SIMPLERUMBLE) {
-        SDL_HapticRumblePlay(haptic,
-                             std::min(1.0, (GAMEPAD_HAPTIC_SIMPLE_HIFREQ_MOTOR_WEIGHT*highFreqMotor +
-                                            GAMEPAD_HAPTIC_SIMPLE_LOWFREQ_MOTOR_WEIGHT*lowFreqMotor) / 65535.0),
-                             SDL_HAPTIC_INFINITY);
-    }
+
+        // If this callback is telling us to stop both motors, don't bother queuing a new effect
+        if (lowFreqMotor == 0 && highFreqMotor == 0) {
+            continue;
+        }
+
+        if (m_GamepadState[i].hapticMethod == GAMEPAD_HAPTIC_METHOD_LEFTRIGHT) {
+            SDL_HapticEffect effect;
+            SDL_memset(&effect, 0, sizeof(effect));
+            effect.type = SDL_HAPTIC_LEFTRIGHT;
+
+            // The effect should last until we are instructed to stop or change it
+            effect.leftright.length = SDL_HAPTIC_INFINITY;
+
+            // SDL haptics range from 0-32767 but XInput uses 0-65535, so divide by 2 to correct for SDL's scaling
+            effect.leftright.large_magnitude = lowFreqMotor / 2;
+            effect.leftright.small_magnitude = highFreqMotor / 2;
+
+            // Play the new effect
+            m_GamepadState[i].hapticEffectId = SDL_HapticNewEffect(haptic, &effect);
+            if (m_GamepadState[i].hapticEffectId >= 0) {
+                SDL_HapticRunEffect(haptic, m_GamepadState[i].hapticEffectId, 1);
+            }
+        } else if (m_GamepadState[i].hapticMethod == GAMEPAD_HAPTIC_METHOD_SIMPLERUMBLE) {
+            SDL_HapticRumblePlay(haptic,
+                                 std::min(1.0, (GAMEPAD_HAPTIC_SIMPLE_HIFREQ_MOTOR_WEIGHT*highFreqMotor +
+                                                GAMEPAD_HAPTIC_SIMPLE_LOWFREQ_MOTOR_WEIGHT*lowFreqMotor) / 65535.0),
+                                 SDL_HAPTIC_INFINITY);
+        }
 #endif
+    }
 }
 
 void SdlInputHandler::rumbleTriggers(uint16_t controllerNumber, uint16_t leftTrigger, uint16_t rightTrigger)
@@ -1218,8 +1303,10 @@ void SdlInputHandler::rumbleTriggers(uint16_t controllerNumber, uint16_t leftTri
     }
 
 #if SDL_VERSION_ATLEAST(2, 0, 14)
-    if (m_GamepadState[controllerNumber].controller != nullptr) {
-        SDL_GameControllerRumbleTriggers(m_GamepadState[controllerNumber].controller, leftTrigger, rightTrigger, 30000);
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller != nullptr && m_GamepadState[i].index == controllerNumber) {
+            SDL_GameControllerRumbleTriggers(m_GamepadState[i].controller, leftTrigger, rightTrigger, 30000);
+        }
     }
 #endif
 }
@@ -1241,19 +1328,50 @@ void SdlInputHandler::setMotionEventState(uint16_t controllerNumber, uint8_t mot
     }
 
 #if SDL_VERSION_ATLEAST(2, 0, 14)
-    if (m_GamepadState[controllerNumber].controller != nullptr) {
-        uint8_t reportPeriodMs = reportRateHz ? (1000 / reportRateHz) : 0;
+    SDL_SensorType sensorType;
+    switch (motionType) {
+    case LI_MOTION_TYPE_ACCEL:
+        sensorType = SDL_SENSOR_ACCEL;
+        break;
+    case LI_MOTION_TYPE_GYRO:
+        sensorType = SDL_SENSOR_GYRO;
+        break;
+    default:
+        return;
+    }
 
-        switch (motionType) {
-        case LI_MOTION_TYPE_ACCEL:
-            m_GamepadState[controllerNumber].accelReportPeriodMs = reportPeriodMs;
-            SDL_GameControllerSetSensorEnabled(m_GamepadState[controllerNumber].controller, SDL_SENSOR_ACCEL, reportRateHz ? SDL_TRUE : SDL_FALSE);
-            break;
+    uint32_t reportPeriodMs = reportRateHz ? SDL_max(1000U / reportRateHz, 1U) : 0;
+    bool sensorEnabled = false;
 
-        case LI_MOTION_TYPE_GYRO:
-            m_GamepadState[controllerNumber].gyroReportPeriodMs = reportPeriodMs;
-            SDL_GameControllerSetSensorEnabled(m_GamepadState[controllerNumber].controller, SDL_SENSOR_GYRO, reportRateHz ? SDL_TRUE : SDL_FALSE);
-            break;
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller == nullptr || m_GamepadState[i].index != controllerNumber) {
+            continue;
+        }
+
+        if (!SDL_GameControllerHasSensor(m_GamepadState[i].controller, sensorType)) {
+            continue;
+        }
+
+        // Only enable motion sensors on a single controller per index to avoid
+        // streaming conflicting interleaved sensor readings to the host.
+        bool shouldEnable = reportRateHz != 0 && !sensorEnabled;
+        if (shouldEnable && SDL_GameControllerSetSensorEnabled(m_GamepadState[i].controller, sensorType, SDL_TRUE) == 0) {
+            if (motionType == LI_MOTION_TYPE_ACCEL) {
+                m_GamepadState[i].accelReportPeriodMs = reportPeriodMs;
+            }
+            else {
+                m_GamepadState[i].gyroReportPeriodMs = reportPeriodMs;
+            }
+            sensorEnabled = true;
+        }
+        else {
+            if (motionType == LI_MOTION_TYPE_ACCEL) {
+                m_GamepadState[i].accelReportPeriodMs = 0;
+            }
+            else {
+                m_GamepadState[i].gyroReportPeriodMs = 0;
+            }
+            SDL_GameControllerSetSensorEnabled(m_GamepadState[i].controller, sensorType, SDL_FALSE);
         }
     }
 #endif
@@ -1267,8 +1385,10 @@ void SdlInputHandler::setControllerLED(uint16_t controllerNumber, uint8_t r, uin
     }
 
 #if SDL_VERSION_ATLEAST(2, 0, 14)
-    if (m_GamepadState[controllerNumber].controller != nullptr) {
-        SDL_GameControllerSetLED(m_GamepadState[controllerNumber].controller, r, g, b);
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (m_GamepadState[i].controller != nullptr && m_GamepadState[i].index == controllerNumber) {
+            SDL_GameControllerSetLED(m_GamepadState[i].controller, r, g, b);
+        }
     }
 #endif
 }
@@ -1276,13 +1396,15 @@ void SdlInputHandler::setControllerLED(uint16_t controllerNumber, uint8_t r, uin
 void SdlInputHandler::setAdaptiveTriggers(uint16_t controllerNumber, DualSenseOutputReport *report){
 
 #if SDL_VERSION_ATLEAST(2, 0, 16)
-        // Make sure the controller number is within our supported count
-    if (controllerNumber <= MAX_GAMEPADS &&
-        // and we have a valid controller
-        m_GamepadState[controllerNumber].controller != nullptr &&
-        // and it's a PS5 controller
-        SDL_GameControllerGetType(m_GamepadState[controllerNumber].controller) == SDL_CONTROLLER_TYPE_PS5) {
-        SDL_GameControllerSendEffect(m_GamepadState[controllerNumber].controller, report, sizeof(*report));
+    // Make sure the controller number is within our supported count
+    if (controllerNumber < MAX_GAMEPADS) {
+        for (int i = 0; i < MAX_GAMEPADS; i++) {
+            if (m_GamepadState[i].controller != nullptr &&
+                m_GamepadState[i].index == controllerNumber &&
+                SDL_GameControllerGetType(m_GamepadState[i].controller) == SDL_CONTROLLER_TYPE_PS5) {
+                SDL_GameControllerSendEffect(m_GamepadState[i].controller, report, sizeof(*report));
+            }
+        }
     }
 #endif
 

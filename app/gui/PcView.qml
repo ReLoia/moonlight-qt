@@ -95,6 +95,7 @@ Item {
 
     function pairingComplete(error)
     {
+        if (!pairDialog.pairingInProgress) return
         // Close the PIN dialog
         pairDialog.close()
 
@@ -124,7 +125,7 @@ Item {
 
     function createModel()
     {
-        var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', parent, '')
+        var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', pcRoot, '')
         model.initialize(ComputerManager)
         model.pairingCompleted.connect(pairingComplete)
         model.connectionTestCompleted.connect(testConnectionDialog.connectionTestComplete)
@@ -141,6 +142,7 @@ Item {
 
     function activatePc(pcIndex, pcName, online, paired, serverSupported)
     {
+        if (pcRoot.StackView.status !== StackView.Active) return
         if (online) {
             if (!serverSupported) {
                 errorDialog.text = qsTr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(pcName)
@@ -150,10 +152,10 @@ Item {
             else if (paired) {
                 // go to game view
                 var component = Qt.createComponent("AppView.qml")
-                var appView = component.createObject(stackView, {"computerIndex": pcIndex, "objectName": pcName})
-                stackView.push(appView)
+                var tile = getHostTile(pcIndex)
+                if (tile) stackView.push(component, {"computerUuid": tile.pcUuid, "objectName": pcName})
             }
-            else {
+            else if (!pairDialog.pairingInProgress) {
                 var pin = computerModel.generatePinString()
 
                 // Kick off pairing in the background
@@ -219,7 +221,8 @@ Item {
             return
         }
         var tile = getHostTile(selectedIndex)
-        deletePcDialog.pcIndex = selectedIndex
+        if (!tile) return
+        deletePcDialog.pcUuid = tile.pcUuid
         deletePcDialog.pcName = tile ? tile.pcName : ""
         deletePcDialog.open()
     }
@@ -385,6 +388,7 @@ Item {
 
                             property bool isCurrent: index === selectedIndex
                             property string pcName: model.name
+                            property string pcUuid: model.uuid
                             property alias pcContextMenu: pcContextMenuLoader.item
 
                             function activate()
@@ -483,6 +487,7 @@ Item {
                                     id: pcNameText
                                     maximumLineCount: 2
                                     text: model.name
+                                    textFormat: Text.PlainText
                                     width: parent.width
                                     anchors.top: avatarCircle.bottom
                                     anchors.topMargin: 14
@@ -523,8 +528,8 @@ Item {
                                         text: qsTr("View All Apps")
                                         onTriggered: {
                                             var component = Qt.createComponent("AppView.qml")
-                                            var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name, "showHiddenGames": true})
-                                            stackView.push(appView)
+                                            if (pcRoot.StackView.status !== StackView.Active) return
+                                            stackView.push(component, {"computerUuid": model.uuid, "objectName": model.name, "showHiddenGames": true})
                                         }
                                         visible: model.online && model.paired
                                     }
@@ -543,7 +548,7 @@ Item {
                                     NavigableMenuItem {
                                         text: qsTr("Rename PC")
                                         onTriggered: {
-                                            renamePcDialog.pcIndex = index
+                                            renamePcDialog.pcUuid = model.uuid
                                             renamePcDialog.originalName = model.name
                                             renamePcDialog.open()
                                         }
@@ -551,7 +556,7 @@ Item {
                                     NavigableMenuItem {
                                         text: qsTr("Delete PC")
                                         onTriggered: {
-                                            deletePcDialog.pcIndex = index
+                                            deletePcDialog.pcUuid = model.uuid
                                             deletePcDialog.pcName = model.name
                                             deletePcDialog.open()
                                         }
@@ -972,7 +977,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.rightMargin: 16
         anchors.bottomMargin: 8
-        text: "2026.10"
+        text: "2026.11"
         font.pointSize: 8
         color: "#666666"
     }
@@ -1064,6 +1069,9 @@ Item {
 
     NavigableMessageDialog {
         id: pairDialog
+        property bool pairingInProgress: false
+        onAboutToShow: pairingInProgress = true
+        onAboutToHide: pairingInProgress = false
         closePolicy: Popup.CloseOnEscape
 
         // don't allow edits to the rest of the window while open
@@ -1079,13 +1087,13 @@ Item {
     NavigableMessageDialog {
         id: deletePcDialog
         // don't allow edits to the rest of the window while open
-        property int pcIndex : -1
+        property string pcUuid: ""
         property string pcName : ""
         text: qsTr("Are you sure you want to remove '%1'?").arg(pcName)
         standardButtons: Dialog.Yes | Dialog.No
 
         onAccepted: {
-            computerModel.deleteComputer(pcIndex)
+            computerModel.deleteComputer(pcUuid)
         }
     }
 
@@ -1124,7 +1132,7 @@ Item {
         id: renamePcDialog
         property string label: qsTr("Enter the new name for this PC:")
         property string originalName
-        property int pcIndex : -1;
+        property string pcUuid: "";
 
         standardButtons: Dialog.Ok | Dialog.Cancel
 
@@ -1139,7 +1147,7 @@ Item {
 
         onAccepted: {
             if (editText.text) {
-                computerModel.renameComputer(pcIndex, editText.text)
+                computerModel.renameComputer(pcUuid, editText.text)
             }
         }
 

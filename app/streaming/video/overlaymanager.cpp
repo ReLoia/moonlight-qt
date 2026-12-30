@@ -6,6 +6,9 @@
 #include <QImage>
 #include <QPainter>
 #include <QPolygonF>
+#include <QString>
+
+#include <string.h>
 
 using namespace Overlay;
 
@@ -19,8 +22,6 @@ OverlayManager::OverlayManager() :
     m_Renderer(nullptr),
     m_FontData(Path::readDataFile("ModeSeven.ttf"))
 {
-    memset(m_Overlays, 0, sizeof(m_Overlays));
-
     m_Overlays[OverlayType::OverlayDebug].color = {0xD0, 0xD0, 0x00, 0xFF};
     m_Overlays[OverlayType::OverlayDebug].fontSize = 20;
 
@@ -65,23 +66,25 @@ OverlayManager::~OverlayManager()
 
 bool OverlayManager::isOverlayEnabled(OverlayType type)
 {
-    return SDL_AtomicGet(&m_Overlays[type].enabled) != 0;
+    return m_Overlays[type].enabled.load(std::memory_order_acquire);
 }
 
-char* OverlayManager::getOverlayText(OverlayType type)
+std::string OverlayManager::getOverlayText(OverlayType type)
 {
+    QMutexLocker lock(&m_OverlayLock);
     return m_Overlays[type].text;
 }
 
 void OverlayManager::updateOverlayText(OverlayType type, const char* text)
 {
+    QMutexLocker lock(&m_OverlayLock);
     SDL_utf8strlcpy(m_Overlays[type].text, text, sizeof(m_Overlays[0].text));
-    setOverlayTextUpdated(type);
-}
 
-int OverlayManager::getOverlayMaxTextLength()
-{
-    return sizeof(m_Overlays[0].text);
+    // Only update the overlay state if it's enabled. If it's not enabled,
+    // the renderer has already been notified by setOverlayState().
+    if (m_Overlays[type].enabled.load(std::memory_order_relaxed)) {
+        notifyOverlayUpdatedLocked(type);
+    }
 }
 
 int OverlayManager::getOverlayFontSize(OverlayType type)
@@ -96,28 +99,23 @@ SDL_Surface* OverlayManager::getUpdatedOverlaySurface(OverlayType type)
     return (SDL_Surface*)SDL_AtomicSetPtr((void**)&m_Overlays[type].surface, nullptr);
 }
 
-void OverlayManager::setOverlayTextUpdated(OverlayType type)
-{
-    // Only update the overlay state if it's enabled. If it's not enabled,
-    // the renderer has already been notified by setOverlayState().
-    if (isOverlayEnabled(type)) {
-        notifyOverlayUpdated(type);
-    }
-}
-
 void OverlayManager::setOverlayState(OverlayType type, bool enabled)
 {
-    if (isOverlayEnabled(type) == enabled) {
-        return;
-    }
+    QMutexLocker lock(&m_OverlayLock);
+    bool stateChanged = m_Overlays[type].enabled.load(std::memory_order_relaxed) != enabled;
 
-    SDL_AtomicSet(&m_Overlays[type].enabled, enabled);
-    if (!enabled) {
-        m_Overlays[type].text[0] = 0;
-    }
-    notifyOverlayUpdated(type);
-    if (type == OverlayDebug) {
-        setOverlayTextUpdated(OverlayMouseMenu);
+    m_Overlays[type].enabled.store(enabled, std::memory_order_release);
+
+    if (stateChanged) {
+        if (!enabled) {
+            // Set the text to empty string on disable
+            m_Overlays[type].text[0] = 0;
+        }
+
+        notifyOverlayUpdatedLocked(type);
+        if (type == OverlayDebug && isOverlayEnabled(OverlayMouseMenu)) {
+            notifyOverlayUpdatedLocked(OverlayMouseMenu);
+        }
     }
 }
 
@@ -128,32 +126,37 @@ SDL_Color OverlayManager::getOverlayColor(OverlayType type)
 
 void OverlayManager::setOverlayRenderer(IOverlayRenderer* renderer)
 {
+    QMutexLocker lock(&m_OverlayLock);
     m_Renderer = renderer;
-    if (m_Renderer != nullptr) {
-        setOverlayTextUpdated(OverlayCursorUI);
-        setOverlayTextUpdated(OverlayMouseMenu);
-        for (int i = OverlayGamepadCursorFirst; i < OverlayMax; i++) {
-            setOverlayTextUpdated(OverlayType(i));
+    if (renderer) {
+        for (int i = 0; i < OverlayMax; ++i) {
+            if (isOverlayEnabled(OverlayType(i)) && (isGamepadCursor(i) || m_Overlays[i].text[0])) {
+                notifyOverlayUpdatedLocked(OverlayType(i));
+            }
         }
     }
 }
 
 void OverlayManager::updateMouseMenu(const QString& controllerName, MouseMenuAction selection, float progress)
 {
+    QMutexLocker lock(&m_OverlayLock);
     const QByteArray name = controllerName.toUtf8();
     if (isOverlayEnabled(OverlayMouseMenu) && m_MouseMenuSelection == selection &&
-            m_MouseMenuProgress == progress && name == getOverlayText(OverlayMouseMenu)) {
+            m_MouseMenuProgress == progress && name == m_Overlays[OverlayMouseMenu].text) {
         return;
     }
 
     m_MouseMenuSelection = selection;
     m_MouseMenuProgress = progress;
-    updateOverlayText(OverlayMouseMenu, name.constData());
-    setOverlayState(OverlayMouseMenu, true);
+    auto& menu = m_Overlays[OverlayMouseMenu];
+    SDL_utf8strlcpy(menu.text, name.constData(), sizeof(menu.text));
+    menu.enabled.store(true, std::memory_order_release);
+    notifyOverlayUpdatedLocked(OverlayMouseMenu);
 }
 
 void OverlayManager::updateMouseOverlaySize(SDL_Window* window)
 {
+    QMutexLocker lock(&m_OverlayLock);
     int width, height;
 #if SDL_VERSION_ATLEAST(2, 26, 0)
     SDL_GetWindowSizeInPixels(window, &width, &height);
@@ -171,11 +174,11 @@ void OverlayManager::updateMouseOverlaySize(SDL_Window* window)
                                   qreal(qMax(1, height - MouseMenuTopMargin)) / MouseMenuHeight));
     if (m_MouseOverlayScale != scale) {
         m_MouseOverlayScale = scale;
-        setOverlayTextUpdated(OverlayCursorUI);
-        setOverlayTextUpdated(OverlayMouseMenu);
+        if (isOverlayEnabled(OverlayCursorUI)) notifyOverlayUpdatedLocked(OverlayCursorUI);
+        if (isOverlayEnabled(OverlayMouseMenu)) notifyOverlayUpdatedLocked(OverlayMouseMenu);
     }
     for (int i = OverlayGamepadCursorFirst; i < OverlayMax; i++) {
-        setOverlayTextUpdated(OverlayType(i));
+        if (isOverlayEnabled(OverlayType(i))) notifyOverlayUpdatedLocked(OverlayType(i));
     }
 }
 
@@ -183,10 +186,11 @@ void OverlayManager::updateGamepadCursor(int slot, bool visible, float x, float 
 {
     const auto type = OverlayType(OverlayGamepadCursorFirst + slot);
     if (visible) {
+        QMutexLocker lock(&m_OverlayLock);
         // Publish both normalized axes together for the render thread.
         const uint32_t position = uint32_t(qRound(x * 65535.0f)) << 16 | uint32_t(qRound(y * 65535.0f));
         if (m_GamepadCursorPositions[slot].exchange(position, std::memory_order_relaxed) != position) {
-            setOverlayTextUpdated(type);
+            if (isOverlayEnabled(type)) notifyOverlayUpdatedLocked(type);
         }
     }
     setOverlayState(type, visible);
@@ -202,7 +206,7 @@ SDL_Point OverlayManager::gamepadCursorOrigin(OverlayType type, int viewportWidt
     };
 }
 
-void OverlayManager::notifyOverlayUpdated(OverlayType type)
+void OverlayManager::notifyOverlayUpdatedLocked(OverlayType type)
 {
     if (m_Renderer == nullptr) {
         return;

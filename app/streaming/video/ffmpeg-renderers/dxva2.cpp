@@ -224,10 +224,51 @@ bool DXVA2Renderer::initializeVideoProcessor()
                     "DXVA2_VideoProcProgressiveDevice is DXVA1");
     }
 
-    m_ProcService->GetProcAmpRange(DXVA2_VideoProcProgressiveDevice, &m_Desc, renderTargetDesc.Format, DXVA2_ProcAmp_Brightness, &m_BrightnessRange);
-    m_ProcService->GetProcAmpRange(DXVA2_VideoProcProgressiveDevice, &m_Desc, renderTargetDesc.Format, DXVA2_ProcAmp_Contrast, &m_ContrastRange);
-    m_ProcService->GetProcAmpRange(DXVA2_VideoProcProgressiveDevice, &m_Desc, renderTargetDesc.Format, DXVA2_ProcAmp_Hue, &m_HueRange);
-    m_ProcService->GetProcAmpRange(DXVA2_VideoProcProgressiveDevice, &m_Desc, renderTargetDesc.Format, DXVA2_ProcAmp_Saturation, &m_SaturationRange);
+    m_BrightnessRange = {};
+    m_ContrastRange = {};
+    m_HueRange = {};
+    m_SaturationRange = {};
+
+    if (caps.ProcAmpControlCaps & DXVA2_ProcAmp_Brightness) {
+        hr = m_ProcService->GetProcAmpRange(DXVA2_VideoProcProgressiveDevice, &m_Desc, renderTargetDesc.Format, DXVA2_ProcAmp_Brightness, &m_BrightnessRange);
+        if (FAILED(hr)) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                         "GetProcAmpRange(DXVA2_ProcAmp_Brightness) failed: %x",
+                         hr);
+            m_BrightnessRange = {};
+            return false;
+        }
+    }
+    if (caps.ProcAmpControlCaps & DXVA2_ProcAmp_Contrast) {
+        hr = m_ProcService->GetProcAmpRange(DXVA2_VideoProcProgressiveDevice, &m_Desc, renderTargetDesc.Format, DXVA2_ProcAmp_Contrast, &m_ContrastRange);
+        if (FAILED(hr)) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                         "GetProcAmpRange(DXVA2_ProcAmp_Contrast) failed: %x",
+                         hr);
+            m_ContrastRange = {};
+            return false;
+        }
+    }
+    if (caps.ProcAmpControlCaps & DXVA2_ProcAmp_Hue) {
+        hr = m_ProcService->GetProcAmpRange(DXVA2_VideoProcProgressiveDevice, &m_Desc, renderTargetDesc.Format, DXVA2_ProcAmp_Hue, &m_HueRange);
+        if (FAILED(hr)) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                         "GetProcAmpRange(DXVA2_ProcAmp_Hue) failed: %x",
+                         hr);
+            m_HueRange = {};
+            return false;
+        }
+    }
+    if (caps.ProcAmpControlCaps & DXVA2_ProcAmp_Saturation) {
+        hr = m_ProcService->GetProcAmpRange(DXVA2_VideoProcProgressiveDevice, &m_Desc, renderTargetDesc.Format, DXVA2_ProcAmp_Saturation, &m_SaturationRange);
+        if (FAILED(hr)) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                         "GetProcAmpRange(DXVA2_ProcAmp_Saturation) failed: %x",
+                         hr);
+            m_SaturationRange = {};
+            return false;
+        }
+    }
 
     hr = m_ProcService->CreateVideoProcessor(DXVA2_VideoProcProgressiveDevice, &m_Desc, renderTargetDesc.Format, 0, &m_Processor);
     if (FAILED(hr)) {
@@ -426,7 +467,13 @@ bool DXVA2Renderer::initializeDevice(SDL_Window* window, bool enableVsync)
 
     D3DDISPLAYMODEEX currentMode;
     currentMode.Size = sizeof(currentMode);
-    d3d9ex->GetAdapterDisplayModeEx(adapterIndex, &currentMode, nullptr);
+    hr = d3d9ex->GetAdapterDisplayModeEx(adapterIndex, &currentMode, nullptr);
+    if (FAILED(hr)) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                     "GetAdapterDisplayModeEx() failed: %x",
+                     hr);
+        return false;
+    }
 
     D3DPRESENT_PARAMETERS d3dpp = {};
     d3dpp.hDeviceWindow = info.info.win.window;
@@ -661,7 +708,7 @@ void DXVA2Renderer::notifyOverlayUpdated(Overlay::OverlayType type)
     if (type == Overlay::OverlayStatusUpdate) {
         // Bottom Left
         renderRect.x = 0;
-        renderRect.y = m_DisplayHeight - newSurface->h;
+        renderRect.y = SDL_max(0, m_DisplayHeight - newSurface->h);
     }
     else if (type == Overlay::OverlayDebug) {
         // Top left
@@ -687,6 +734,11 @@ void DXVA2Renderer::notifyOverlayUpdated(Overlay::OverlayType type)
                 type, m_DisplayWidth, m_DisplayHeight, newSurface->w, newSurface->h);
         renderRect.x = origin.x;
         renderRect.y = origin.y;
+    }
+    else {
+        SDL_assert(false);
+        SDL_FreeSurface(newSurface);
+        return;
     }
 
     renderRect.w = newSurface->w;
@@ -1007,6 +1059,7 @@ void DXVA2Renderer::renderFrame(AVFrame *frame)
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                          "StretchRect() failed: %x",
                          hr);
+            m_Device->EndScene();
             SDL_Event event;
             event.type = SDL_RENDER_DEVICE_RESET;
             SDL_PushEvent(&event);

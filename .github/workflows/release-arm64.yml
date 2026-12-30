@@ -15,7 +15,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config dpkg-dev \
-            qt6-base-dev qt6-declarative-dev qt6-svg-dev libssl-dev libopus-dev libsdl2-dev libsdl2-ttf-dev \
+            qt6-base-dev qt6-declarative-dev qt6-svg-dev libssl-dev libexpat1-dev libopus-dev libsdl2-dev libsdl2-ttf-dev \
             libavcodec-dev libavutil-dev libswscale-dev libdrm-dev libgbm-dev libegl-dev libgles-dev \
             libwayland-dev libx11-dev
       - uses: actions/checkout@v5

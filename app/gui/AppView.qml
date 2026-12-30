@@ -8,7 +8,7 @@ import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
 
 Item {
-    property int computerIndex
+    property string computerUuid
     property AppModel appModel : createModel()
     property bool activated
     property bool showHiddenGames
@@ -83,8 +83,8 @@ Item {
 
     function createModel()
     {
-        var model = Qt.createQmlObject('import AppModel 1.0; AppModel {}', parent, '')
-        model.initialize(ComputerManager, computerIndex, showHiddenGames)
+        var model = Qt.createQmlObject('import AppModel 1.0; AppModel {}', appRoot, '')
+        model.initialize(ComputerManager, computerUuid, showHiddenGames)
         return model
     }
 
@@ -186,6 +186,7 @@ Item {
         anchors.topMargin: 18
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(parent.width - 160, implicitWidth)
+        textFormat: Text.PlainText
         text: appRoot.objectName
         font.pixelSize: 28
         font.bold: true
@@ -206,6 +207,7 @@ Item {
             elide: Text.ElideRight
             font.pixelSize: 24
             font.weight: Font.DemiBold
+            textFormat: Text.PlainText
             text: parent.tile ? parent.tile.launcherName : ""
         }
         Label {
@@ -425,28 +427,13 @@ Item {
                                 // and the shared image cache for the canvas
                                 Image {
                                     id: appIcon
-                                    property bool isPlaceholder: false
-
                                     visible: false
                                     source: model.boxart
-
-                                    onSourceSizeChanged: {
-                                        // Nearly all of Nvidia's official box art does not match the dimensions of placeholder
-                                        // images, however the one known exception is Overcooked. Therefore, we only execute
-                                        // the image size checks if this is not an app collector game. We know the officially
-                                        // supported games all have box art, so this check is not required.
-                                        if (!model.isAppCollectorGame &&
-                                            ((sourceSize.width === 130 && sourceSize.height === 180) || // GFE 2.0 placeholder image
-                                             (sourceSize.width === 628 && sourceSize.height === 888) || // GFE 3.0 placeholder image
-                                             (sourceSize.width === 200 && sourceSize.height === 266)))  // Our no_app_image.png
-                                        {
-                                            isPlaceholder = true
-                                        }
-                                        else
-                                        {
-                                            isPlaceholder = false
-                                        }
-                                    }
+                                    readonly property bool isPlaceholder:
+                                        (sourceSize.width === 200 && sourceSize.height === 266) ||
+                                        (model.appCollectorGame &&
+                                         ((sourceSize.width === 130 && sourceSize.height === 180) ||
+                                          (sourceSize.width === 628 && sourceSize.height === 888)))
                                 }
 
                                 Loader {
@@ -526,6 +513,7 @@ Item {
                                     sourceComponent: Label {
                                         id: appNameText
                                         text: model.name
+                                        textFormat: Text.PlainText
                                         font.pointSize: 22
                                         leftPadding: 20
                                         rightPadding: 20
@@ -540,13 +528,14 @@ Item {
 
                         function launchOrResumeSelectedApp(quitExistingApp)
                         {
+                            if (appRoot.StackView.status !== StackView.Active) return
                             var runningId = appModel.getRunningAppId()
                             if (runningId !== 0 && runningId !== model.appid) {
                                 if (quitExistingApp) {
                                     quitAppDialog.appName = appModel.getRunningAppName()
                                     quitAppDialog.segueToStream = true
                                     quitAppDialog.nextAppName = model.name
-                                    quitAppDialog.nextAppIndex = index
+                                    quitAppDialog.nextAppId = model.appid
                                     quitAppDialog.open()
                                 }
 
@@ -554,12 +543,11 @@ Item {
                             }
 
                             var component = Qt.createComponent("StreamSegue.qml")
-                            var segue = component.createObject(stackView, {
+                            stackView.push(component, {
                                                                    "appName": model.name,
-                                                                   "session": appModel.createSessionForApp(index),
+                                                                   "session": appModel.createSessionForApp(model.appid),
                                                                    "isResume": runningId === model.appid
                                                                })
-                            stackView.push(segue)
                         }
 
                         function doQuitGame() {
@@ -682,7 +670,7 @@ Item {
         property string appName : ""
         property bool segueToStream : false
         property string nextAppName: ""
-        property int nextAppIndex: 0
+        property int nextAppId: 0
         text:qsTr("Are you sure you want to quit %1? Any unsaved progress will be lost.").arg(appName)
         standardButtons: Dialog.Yes | Dialog.No
 
@@ -692,15 +680,15 @@ Item {
             if (segueToStream) {
                 // Store the session and app name if we're going to stream after
                 // successfully quitting the old app.
-                params.nextAppName = nextAppName
-                params.nextSession = appModel.createSessionForApp(nextAppIndex)
+                params.nextSession = appModel.createSessionForApp(nextAppId)
+                params.nextAppName = params.nextSession ? nextAppName : null
             }
             else {
                 params.nextAppName = null
                 params.nextSession = null
             }
 
-            stackView.push(component.createObject(stackView, params))
+            stackView.push(component, params)
         }
 
         onAccepted: quitApp()

@@ -1,7 +1,11 @@
 #pragma once
 
 #include <QString>
+#include <QByteArray>
+#include <QMutex>
+
 #include <atomic>
+#include <string>
 
 #include "SDL_compat.h"
 #include <SDL_ttf.h>
@@ -53,10 +57,8 @@ public:
     ~OverlayManager();
 
     bool isOverlayEnabled(OverlayType type);
-    char* getOverlayText(OverlayType type);
+    std::string getOverlayText(OverlayType type);
     void updateOverlayText(OverlayType type, const char* text);
-    int getOverlayMaxTextLength();
-    void setOverlayTextUpdated(OverlayType type);
     void setOverlayState(OverlayType type, bool enabled);
     void updateMouseOverlaySize(SDL_Window* window);
     void updateMouseMenu(const QString& controllerName, MouseMenuAction selection, float progress);
@@ -70,19 +72,19 @@ public:
     void setOverlayRenderer(IOverlayRenderer* renderer);
 
 private:
-    void notifyOverlayUpdated(OverlayType type);
+    void notifyOverlayUpdatedLocked(OverlayType type);
     SDL_Surface* RenderTextOutlinedWrapped(TTF_Font* font, const char* text, SDL_Color textColor, SDL_Color outlineColor, int outlineWidth, int wrapWidth);
     SDL_Surface* renderMouseOverlay(OverlayType type);
     SDL_Surface* renderGamepadCursor(int slot);
 
     struct {
-        SDL_atomic_t enabled;
-        int fontSize;
-        SDL_Color color;
-        char text[1024];
+        std::atomic<bool> enabled {false};
+        int fontSize = 0;
+        SDL_Color color = {};
+        char text[1024] = {};
 
-        TTF_Font* font;
-        SDL_Surface* surface;
+        TTF_Font* font = nullptr;
+        SDL_Surface* surface = nullptr;
     } m_Overlays[OverlayMax];
     IOverlayRenderer* m_Renderer;
     QByteArray m_FontData;
@@ -91,6 +93,7 @@ private:
     qreal m_MouseOverlayScale = 1.0;
     SDL_Point m_MouseOverlayViewport = {};
     std::atomic<uint32_t> m_GamepadCursorPositions[MaxGamepadCursors] = {};
+    QMutex m_OverlayLock;
 };
 
 }

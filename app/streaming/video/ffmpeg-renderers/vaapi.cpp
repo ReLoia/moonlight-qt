@@ -1,5 +1,6 @@
 #include <QString>
 
+#include <algorithm>
 #include <vector>
 
 // HACK: Include before vaapi.h to prevent conflicts with Xlib.h
@@ -15,14 +16,19 @@
 
 #include <SDL_syswm.h>
 
-#include <unistd.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 VAAPIRenderer::VAAPIRenderer(int decoderSelectionPass)
     : IFFmpegRenderer(RendererType::VAAPI),
       m_DecoderSelectionPass(decoderSelectionPass),
+      m_WindowSystem(SDL_SYSWM_UNKNOWN),
       m_HwContext(nullptr),
       m_BlacklistedForDirectRendering(false),
+      m_HasRfiLatencyBug(false),
       m_RequiresExplicitPixelFormat(false),
       m_OverlayMutex(nullptr)
 #ifdef HAVE_EGL
@@ -159,6 +165,9 @@ VAAPIRenderer::openDisplay(SDL_Window* window)
                                  errno);
                     return nullptr;
                 }
+                // This FD is owned by us (not shared with SDL), so it must be
+                // closed when we're done with it or adopted into m_DrmFd.
+                mustCloseFd = true;
             }
 
             // If the KMSDRM FD is not a render node FD, open the render node for libva to use.
@@ -683,7 +692,8 @@ void VAAPIRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
 
     // Destroy the old image and subpicture
     // NB: The mutex ensures the overlay is not currently being read for rendering.
-    // NB 2: It is safe to unlock here because this thread is the only surface producer.
+    // NB 2: renderFrame() may restore the previous handles after vaPutSurface() while we
+    // are unlocked, so we must also check for and free any replaced handles below.
     SDL_LockMutex(m_OverlayMutex);
     VAImageID oldImageId = m_OverlayImage[type].image_id;
     SDL_zero(m_OverlayImage[type]);
@@ -782,6 +792,12 @@ void VAAPIRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
             overlayRect.x = 0;
             overlayRect.y = 10;
         }
+        else if (!Overlay::isGamepadCursor(type)) {
+            SDL_assert(false);
+            SDL_FreeSurface(newSurface);
+            vaDestroyImage(vaDeviceContext->display, newImage.image_id);
+            return;
+        }
 
         overlayRect.w = newSurface->w;
         overlayRect.h = newSurface->h;
@@ -800,10 +816,29 @@ void VAAPIRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
         }
 
         SDL_LockMutex(m_OverlayMutex);
+        oldImageId = m_OverlayImage[type].image_id;
+        oldSubpictureId = m_OverlaySubpicture[type];
         m_OverlayImage[type] = newImage;
         m_OverlaySubpicture[type] = newSubpicture;
         m_OverlayRect[type] = overlayRect;
         SDL_UnlockMutex(m_OverlayMutex);
+
+        if (oldSubpictureId != 0) {
+            status = vaDestroySubpicture(vaDeviceContext->display, oldSubpictureId);
+            if (status != VA_STATUS_SUCCESS) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                             "vaDestroySubpicture() failed: %d",
+                             status);
+            }
+        }
+        if (oldImageId != 0) {
+            status = vaDestroyImage(vaDeviceContext->display, oldImageId);
+            if (status != VA_STATUS_SUCCESS) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                             "vaDestroyImage() failed: %d",
+                             status);
+            }
+        }
     }
 }
 
@@ -865,27 +900,33 @@ VAAPIRenderer::renderFrame(AVFrame* frame)
                 continue;
             }
 
+            SDL_Rect frameRect = { 0, 0, frame->width, frame->height };
             SDL_Rect overlayRect = m_OverlayRect[type];
 
             // The player notification overlay is top-center anchored, so its
             // exact position can only be computed once the window size is known.
             if (type == Overlay::OverlayPlayerUI) {
-                overlayRect.x = (windowWidth - overlayRect.w) / 2;
+                overlayRect.x = SDL_max((frame->width - overlayRect.w) / 2, 0);
                 overlayRect.y = 10;
             }
             else if (Overlay::isGamepadCursor(type)) {
                 const auto origin = Session::get()->getOverlayManager().gamepadCursorOrigin(
-                        Overlay::OverlayType(type), windowWidth, windowHeight, overlayRect.w, overlayRect.h);
+                        Overlay::OverlayType(type), frame->width, frame->height, overlayRect.w, overlayRect.h);
                 overlayRect.x = origin.x;
                 overlayRect.y = origin.y;
             }
 
             // Negative values are relative to the other side of the window
             if (overlayRect.x < 0) {
-                overlayRect.x += windowWidth;
+                overlayRect.x = SDL_max(overlayRect.x + frame->width, 0);
             }
             if (overlayRect.y < 0) {
-                overlayRect.y += windowHeight;
+                overlayRect.y = SDL_max(overlayRect.y + frame->height, 0);
+            }
+
+            // Clamp the overlay to the video surface bounds so we crop 1:1
+            if (!SDL_IntersectRect(&overlayRect, &frameRect, &overlayRect)) {
+                continue;
             }
 
             status = vaAssociateSubpicture(vaDeviceContext->display,
@@ -894,8 +935,8 @@ VAAPIRenderer::renderFrame(AVFrame* frame)
                                            1,
                                            0,
                                            0,
-                                           m_OverlayImage[type].width,
-                                           m_OverlayImage[type].height,
+                                           overlayRect.w,
+                                           overlayRect.h,
                                            overlayRect.x,
                                            overlayRect.y,
                                            overlayRect.w,
@@ -950,8 +991,11 @@ VAAPIRenderer::renderFrame(AVFrame* frame)
                              status);
             }
 
-            // If a new subpicture was populated while we were unlocked, free the old one we took ownership of
-            if (m_OverlaySubpicture[type] != 0) {
+            bool overlayEnabled = Session::get()->getOverlayManager().isOverlayEnabled((Overlay::OverlayType)type);
+
+            // If a new subpicture was populated or the overlay was disabled while we were
+            // unlocked, free the old one we took ownership of.
+            if (m_OverlaySubpicture[type] != 0 || !overlayEnabled) {
                 status = vaDestroySubpicture(vaDeviceContext->display, associatedOverlaySubpictures[type]);
                 if (status != VA_STATUS_SUCCESS) {
                     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
@@ -964,8 +1008,9 @@ VAAPIRenderer::renderFrame(AVFrame* frame)
                 m_OverlaySubpicture[type] = associatedOverlaySubpictures[type];
             }
 
-            // If a new image was populated while we were unlocked, free the one old we took ownership of
-            if (m_OverlayImage[type].image_id != 0) {
+            // If a new image was populated or the overlay was disabled while we were
+            // unlocked, free the old one we took ownership of.
+            if (m_OverlayImage[type].image_id != 0 || !overlayEnabled) {
                 status = vaDestroyImage(vaDeviceContext->display, associatedOverlayImages[type].image_id);
                 if (status != VA_STATUS_SUCCESS) {
                     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
@@ -1083,7 +1128,7 @@ VAAPIRenderer::canExportEGL() {
     VADRMPRIMESurfaceDescriptor descriptor;
 
     return (qgetenv("VAAPI_EGL_SEPARATE_LAYERS") != "1" && canExportSurfaceHandle(VA_EXPORT_SURFACE_COMPOSED_LAYERS, &descriptor)) ||
-           canExportSurfaceHandle(VA_EXPORT_SURFACE_SEPARATE_LAYERS, &descriptor);
+           (!(m_VideoFormat & VIDEO_FORMAT_MASK_YUV444) && canExportSurfaceHandle(VA_EXPORT_SURFACE_SEPARATE_LAYERS, &descriptor));
 }
 
 AVPixelFormat VAAPIRenderer::getEGLImagePixelFormat() {
@@ -1118,7 +1163,7 @@ VAAPIRenderer::initializeEGL(IFFmpegRenderer* eglRenderer,
     }
 
     // Prefer exporting composed images absent a user override or lack of support for exporting or importing
-    if (qgetenv("VAAPI_EGL_SEPARATE_LAYERS") == "1") {
+    if (!(m_VideoFormat & VIDEO_FORMAT_MASK_YUV444) && qgetenv("VAAPI_EGL_SEPARATE_LAYERS") == "1") {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Exporting separate layers due to environment variable override");
         m_EglExportType = EglExportType::Separate;
@@ -1150,6 +1195,12 @@ VAAPIRenderer::initializeEGL(IFFmpegRenderer* eglRenderer,
 
     // Let's probe for EGL import support on separate layers too, but only warn if it's not supported
     if (m_EglExportType == EglExportType::Separate) {
+        if (m_VideoFormat & VIDEO_FORMAT_MASK_YUV444) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                         "Separate layer export is not supported for YUV444 streams");
+            return false;
+        }
+
         if (!canExportSurfaceHandle(VA_EXPORT_SURFACE_SEPARATE_LAYERS, &descriptor)) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                          "Exporting separate layers is not supported by the VAAPI driver");

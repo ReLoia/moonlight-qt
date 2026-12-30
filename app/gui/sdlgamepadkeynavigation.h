@@ -3,6 +3,8 @@
 #include <QTimer>
 #include <QEvent>
 #include <QVariantList>
+#include <QHash>
+#include <QPair>
 
 #include "SDL_compat.h"
 
@@ -51,6 +53,8 @@ private:
 
     void updateTimerState();
 
+    void pumpGamepadEvents();
+
 private slots:
     void onPollingTimerFired();
 
@@ -58,6 +62,7 @@ private:
     StreamingPreferences* m_Prefs;
     QTimer* m_PollingTimer;
     QList<SDL_GameController*> m_Gamepads;
+    QHash<QPair<SDL_JoystickID, Uint8>, QPair<Qt::Key, Qt::KeyboardModifiers>> m_ActiveButtonKeys;
     bool m_Enabled;
     bool m_UiNavMode;
     bool m_FirstPoll;

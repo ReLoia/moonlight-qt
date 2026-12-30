@@ -3,17 +3,17 @@
 #include <QObject>
 #include <QRect>
 #include <QStringList>
+#include <QThread>
 
 #include "SDL_compat.h"
 
 class QProcess;
 class QTimer;
+class SystemPropertyQueryThread;
 
 class SystemProperties : public QObject
 {
     Q_OBJECT
-
-    friend class SystemPropertyQueryThread;
 
 public:
     SystemProperties();
@@ -67,10 +67,10 @@ signals:
     // every attempt and why it failed, so it can be shown to the user.
     void powerActionFailed(const QString& detail);
 
-private slots:
-    void updateDecoderProperties(bool hasHardwareAcceleration, bool rendererAlwaysFullScreen, QSize maximumResolution, bool supportsHdr);
-
 private:
+    void updateDecoderProperties();
+
+    SystemPropertyQueryThread* systemPropertyQueryThread = nullptr;
     // Runs the next candidate command for the pending power off/restart
     void startPowerAction(bool reboot);
     void runNextPowerStep();
@@ -81,7 +81,6 @@ private:
     // and when the app is launched with a restricted environment).
     static QString findPowerProgram(const QString& name);
 
-    QThread* systemPropertyQueryThread = nullptr;
     SDL_Window* testWindow = nullptr;
 
     // Pending power off/restart request state
