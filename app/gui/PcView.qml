@@ -263,8 +263,6 @@ Item {
         easing.type: Easing.OutCubic
     }
 
-    LibraryBackground {}
-
     Row {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.max(25, homeColumn.y / 2 - 18)
@@ -977,7 +975,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.rightMargin: 16
         anchors.bottomMargin: 8
-        text: "2026.11"
+        text: "2026.12"
         font.pointSize: 8
         color: "#666666"
     }

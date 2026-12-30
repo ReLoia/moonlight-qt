@@ -169,8 +169,6 @@ Item {
         easing.type: Easing.OutCubic
     }
 
-    LibraryBackground {}
-
     function formatPlayTime(ms) {
         if (ms <= 0) return qsTr("Not played yet")
         if (ms < 60000) return qsTr("Less than a minute")

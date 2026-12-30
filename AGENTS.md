@@ -10,7 +10,7 @@ The home screen (PC list, `app/gui/PcView.qml`) shows a version stamp in the
 bottom-right corner:
 
 ```qml
-text: "2026.11"
+text: "2026.12"
 ```
 
 Format is `2026.N`, where `N` is the edit counter:
@@ -33,6 +33,7 @@ Format is `2026.N`, where `N` is the edit counter:
 | 2026.9  | Keep the focus ring aligned when the bitrate reset button appears |
 | 2026.10  | Preview launcher play time, launch animation and a reactive home and library |
 | 2026.11  | Integrate upstream 292c58a5 with fork navigation, player assignment, mouse input and overlays on the integration branch. Restore valid upstream version metadata for Qt |
+| 2026.12  | Restore the plain Material background on the home screen, in the launcher library and during stream launch |
 
 ## Build / environment
 

@@ -201,7 +201,6 @@ Item {
         sourceComponent: Item {}
     }
 
-    LibraryBackground {}
     LaunchMark {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: stageRow.top
