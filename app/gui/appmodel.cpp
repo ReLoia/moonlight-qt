@@ -1,4 +1,5 @@
 #include "appmodel.h"
+#include "streaming/playtime.h"
 
 AppModel::AppModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -19,6 +20,11 @@ void AppModel::initialize(ComputerManager* computerManager, int computerIndex, b
     m_ShowHiddenGames = showHiddenGames;
 
     updateAppList(m_Computer->appList);
+}
+
+qint64 AppModel::playTimeMs(int appId) const
+{
+    return PlayTime::milliseconds(m_Computer->uuid, appId);
 }
 
 int AppModel::getRunningAppId()

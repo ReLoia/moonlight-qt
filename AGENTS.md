@@ -10,7 +10,7 @@ The home screen (PC list, `app/gui/PcView.qml`) shows a version stamp in the
 bottom-right corner:
 
 ```qml
-text: "2026.9"
+text: "2026.10"
 ```
 
 Format is `2026.N`, where `N` is the edit counter:
@@ -31,6 +31,7 @@ Format is `2026.N`, where `N` is the edit counter:
 | 2026.7  | Early startup screen, PlayStation icons and carousel return, directional settings navigation, compact mouse overlays and debug toggle |
 | 2026.8  | Remove the upstream version and Discord invite from settings |
 | 2026.9  | Keep the focus ring aligned when the bitrate reset button appears |
+| 2026.10  | Preview launcher play time, launch animation and a reactive home and library |
 
 ## Build / environment
 

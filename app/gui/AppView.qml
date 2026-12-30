@@ -14,10 +14,9 @@ Item {
     property bool showHiddenGames
     property bool showGames
 
-    // Carousel layout: game tile size + how far left of center
-    // the selected game rests (Apple login style, shifted left)
+    // Keep the selected game centered above its play time.
     property int gameCellWidth: 280
-    property int centerShift: 120
+    property int centerShift: 0
     property int selectedIndex: 0
     property Item focusTarget: appFlick
     // Allows the controller sidebar to be reached by navigating left from here
@@ -170,6 +169,16 @@ Item {
         easing.type: Easing.OutCubic
     }
 
+    LibraryBackground {}
+
+    function formatPlayTime(ms) {
+        if (ms <= 0) return qsTr("Not played yet")
+        if (ms < 60000) return qsTr("Less than a minute")
+        var minutes = Math.floor(ms / 60000)
+        return minutes >= 60 ? qsTr("%1 h %2 min").arg(Math.floor(minutes / 60)).arg(minutes % 60) :
+                               qsTr("%1 min").arg(minutes)
+    }
+
     // Host name, big and centered on top
     Label {
         id: hostTitleLabel
@@ -178,18 +187,58 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(parent.width - 160, implicitWidth)
         text: appRoot.objectName
-        font.pointSize: 34
+        font.pixelSize: 28
         font.bold: true
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
+    }
+
+    Column {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: carouselArea.y + carouselArea.height * (1 + carouselArea.scale) / 2
+        width: Math.max(100, parent.width - 200)
+        spacing: 7
+        visible: gameRepeater.count > 0
+        readonly property var tile: gameRepeater.count > selectedIndex ? gameRepeater.itemAt(selectedIndex) : null
+        Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            font.pixelSize: 24
+            font.weight: Font.DemiBold
+            text: parent.tile ? parent.tile.launcherName : ""
+        }
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            color: "#a9d8f4"
+            font.pixelSize: 17
+            text: parent.tile && activated ?
+                      qsTr("Play time  ·  %1").arg(formatPlayTime(appModel.playTimeMs(parent.tile.launcherId))) : ""
+        }
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 6
+            visible: gameRepeater.count <= 18
+            Repeater {
+                model: Math.min(18, gameRepeater.count)
+                Rectangle {
+                    width: index === selectedIndex ? 24 : 6
+                    height: 6
+                    radius: 3
+                    color: index === selectedIndex ? "#91e2ff" : "#526980"
+                    Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                }
+            }
+        }
     }
 
     // Vertically centered games carousel
     Item {
         id: carouselArea
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: 15
-        width: parent.width
+        anchors.verticalCenterOffset: -12
+        scale: Math.max(0.35, Math.min(1, (parent.height - 210) / 460))
+        width: parent.width / scale
         height: 460
 
         Flickable {
@@ -269,6 +318,8 @@ Item {
                         height: 460
 
                         property bool isCurrent: index === selectedIndex
+                        property int launcherId: model.appid
+                        property string launcherName: model.name
                         property alias appContextMenu: appContextMenuLoader.item
 
                         function activate()

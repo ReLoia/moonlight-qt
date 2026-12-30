@@ -1,3 +1,5 @@
+#include "playtime.h"
+#include <QElapsedTimer>
 #include "session.h"
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
@@ -1972,6 +1974,8 @@ void Session::exec()
     m_UnexpectedTermination = false;
 
     // Start rich presence to indicate we're in game
+    QElapsedTimer playTime;
+    playTime.start();
     RichPresenceManager presence(*m_Preferences, m_App.name);
 
     // Toggle the stats overlay if requested by the user
@@ -2346,6 +2350,7 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    PlayTime::record(m_Computer->uuid, m_App.id, playTime.elapsed());
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
 
