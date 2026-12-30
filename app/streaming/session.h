@@ -167,7 +167,6 @@ private:
 
     void toggleFullscreen();
 
-    void notifyMouseEmulationMode(bool enabled);
 
     // Shows a transient on-screen notification ("Xbox Controller -> Player 2")
     // when a gamepad is assigned a player slot or goes away mid-stream, so
@@ -269,7 +268,6 @@ private:
     QQuickWindow* m_QtWindow;
     bool m_UnexpectedTermination;
     SdlInputHandler* m_InputHandler;
-    int m_MouseEmulationRefCount;
     int m_FlushingWindowEventsRef;
     QStringList m_LaunchWarnings;
     bool m_ShouldExit;

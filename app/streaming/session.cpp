@@ -571,7 +571,6 @@ Session::Session(NvComputer* computer, NvApp& app, StreamingPreferences *prefere
       m_QtWindow(nullptr),
       m_UnexpectedTermination(true), // Failure prior to streaming is unexpected
       m_InputHandler(nullptr),
-      m_MouseEmulationRefCount(0),
       m_FlushingWindowEventsRef(0),
       m_ShouldExit(false),
       m_AsyncConnectionSuccess(false),
@@ -1539,24 +1538,6 @@ void Session::toggleFullscreen()
     m_InputHandler->updatePointerRegionLock();
 }
 
-void Session::notifyMouseEmulationMode(bool enabled)
-{
-    m_MouseEmulationRefCount += enabled ? 1 : -1;
-    SDL_assert(m_MouseEmulationRefCount >= 0);
-
-    // Show the cursor mode indicator overlay while mouse emulation is active.
-    // It displays a red rounded square with a white cursor icon together with
-    // the first 6 characters of player 1's gamepad GUID.
-    if (m_MouseEmulationRefCount > 0) {
-        QString guid = m_InputHandler->getGamepadGuid(0);
-        m_OverlayManager.updateOverlayText(Overlay::OverlayCursorUI, guid.left(6).toUtf8());
-        m_OverlayManager.setOverlayState(Overlay::OverlayCursorUI, true);
-    }
-    else {
-        m_OverlayManager.setOverlayState(Overlay::OverlayCursorUI, false);
-    }
-}
-
 void Session::notifyControllerSlotChanged(int playerIndex,
                                           const QString& controllerName,
                                           bool connected)
@@ -1915,6 +1896,7 @@ void Session::exec()
     }
 
     m_InputHandler->setWindow(m_Window);
+    m_OverlayManager.updateMouseOverlaySize(m_Window);
 
     QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
     QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
@@ -2007,6 +1989,7 @@ void Session::exec()
     // because we want to suspend all Qt processing until the stream is over.
     SDL_Event event;
     for (;;) {
+        const int inputWaitMs = m_InputHandler->updateGamepadMouse();
         // Hide the player assignment overlay once its display time has
         // elapsed. The SDL wait below guarantees this is evaluated at least
         // once per second even when no other events are pending.
@@ -2025,11 +2008,12 @@ void Session::exec()
         // NB: This behavior was introduced in SDL 2.0.16, but had a few critical
         // issues that could cause indefinite timeouts, delayed joystick detection,
         // and other problems.
-        if (!SDL_WaitEventTimeout(&event, 1000)) {
+        if (!SDL_WaitEventTimeout(&event, inputWaitMs)) {
             presence.runCallbacks();
             continue;
         }
 #else
+        Q_UNUSED(inputWaitMs);
         // We explicitly use SDL_PollEvent() and SDL_Delay() because
         // SDL_WaitEvent() has an internal SDL_Delay(10) inside which
         // blocks this thread too long for high polling rate mice and high
@@ -2159,6 +2143,8 @@ void Session::exec()
                             event.window.data2);
                 break;
             }
+
+            m_OverlayManager.updateMouseOverlaySize(m_Window);
 
             // Allow the renderer to handle the state change without being recreated
             if (m_VideoDecoder) {

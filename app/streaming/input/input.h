@@ -24,7 +24,11 @@ struct GamepadState {
     int hapticEffectId;
 #endif
 
-    SDL_TimerID mouseEmulationTimer;
+    bool mouseEmulation;
+    float mouseCursorX, mouseCursorY;
+    int mouseButtons;
+    int windowSwitchButton;
+    bool startButtonDown;
     uint32_t lastStartDownTime;
 
     bool clickpadButtonEmulationEnabled;
@@ -142,7 +146,7 @@ public:
 
     void refreshAttachedGamepads();
 
-    QString getGamepadGuid(int gamepadIndex);
+    int updateGamepadMouse();
 
     void raiseAllKeys();
 
@@ -222,8 +226,16 @@ private:
     static
     Uint32 longPressTimerCallback(Uint32 interval, void* param);
 
-    static
-    Uint32 mouseEmulationTimerCallback(Uint32 interval, void* param);
+    void setGamepadMouseMode(GamepadState& state, bool enabled);
+    void updateGamepadMouseButton(GamepadState& state, int button, bool pressed);
+    void handleGamepadMouseButton(GamepadState& state, int button, bool pressed);
+    void closeGamepadMouseMenu();
+    void updateGamepadMouseMenu(float progress);
+    void switchHostWindow(bool reverse);
+    void releaseWindowSwitchAlt();
+    void sendGamepadShortcut(short key, char modifiers);
+
+    static SDL_Point gamepadMouseDelta(const GamepadState& state);
 
     static
     Uint32 releaseLeftButtonTimerCallback(Uint32 interval, void* param);
@@ -249,6 +261,15 @@ private:
 
     int m_GamepadMask;
     GamepadState m_GamepadState[MAX_GAMEPADS];
+    GamepadState* m_GamepadMouseMenuOwner = nullptr;
+    int m_GamepadMouseMenuSelection = 0;
+    Uint32 m_GamepadMouseMenuStarted = 0;
+    bool m_GamepadMouseMenuAnimating = false;
+    int m_GamepadMouseCount = 0;
+    Uint32 m_NextGamepadMouseTick = 0;
+    Uint32 m_LastGamepadCursorTick = 0;
+    bool m_WindowSwitchAltDown = false;
+    Uint32 m_WindowSwitchDeadline = 0;
     QSet<uint32_t> m_KeysDown;
     bool m_FakeMouseCaptureActive;
     bool m_KeyboardCaptureActive;

@@ -22,6 +22,64 @@
 #define GET_KEYPRESS_EXTENDED_MODIFIER(x) ((char)(((x) >> 16) & 0xFF))
 #define GET_KEYPRESS_FLAGS(x) ((char)(((x) >> 24) & 0xFF))
 
+namespace {
+constexpr short LeftShiftKey = 0xA0;
+constexpr short LeftControlKey = 0xA2;
+constexpr short LeftAltKey = 0xA4;
+constexpr short LeftWindowsKey = 0x5B;
+constexpr short TabKey = 0x09;
+
+void sendShortcutKey(short key, char action, char modifiers)
+{
+    LiSendKeyboardEvent(static_cast<short>(key | 0x8000), action, modifiers);
+}
+}
+
+void SdlInputHandler::switchHostWindow(bool reverse)
+{
+    if (!m_WindowSwitchAltDown) {
+        sendShortcutKey(LeftAltKey, KEY_ACTION_DOWN, MODIFIER_ALT);
+        m_WindowSwitchAltDown = true;
+    }
+    const char modifiers = reverse ? MODIFIER_ALT | MODIFIER_SHIFT : MODIFIER_ALT;
+    if (reverse) {
+        sendShortcutKey(LeftShiftKey, KEY_ACTION_DOWN, modifiers);
+    }
+    sendShortcutKey(TabKey, KEY_ACTION_DOWN, modifiers);
+    sendShortcutKey(TabKey, KEY_ACTION_UP, modifiers);
+    if (reverse) {
+        sendShortcutKey(LeftShiftKey, KEY_ACTION_UP, MODIFIER_ALT);
+    }
+}
+
+void SdlInputHandler::releaseWindowSwitchAlt()
+{
+    if (m_WindowSwitchAltDown) {
+        sendShortcutKey(LeftAltKey, KEY_ACTION_UP, 0);
+        m_WindowSwitchAltDown = false;
+    }
+}
+
+void SdlInputHandler::sendGamepadShortcut(short key, char modifiers)
+{
+    releaseWindowSwitchAlt();
+    if (modifiers & MODIFIER_META) {
+        // GFE drops packets carrying MODIFIER_META. Send the Windows key explicitly.
+        sendShortcutKey(LeftWindowsKey, KEY_ACTION_DOWN, MODIFIER_EXTENDED);
+        sendShortcutKey(key, KEY_ACTION_DOWN, 0);
+        sendShortcutKey(key, KEY_ACTION_UP, 0);
+        sendShortcutKey(LeftWindowsKey, KEY_ACTION_UP, MODIFIER_EXTENDED);
+    }
+    else {
+        sendShortcutKey(LeftControlKey, KEY_ACTION_DOWN, MODIFIER_CTRL);
+        sendShortcutKey(LeftAltKey, KEY_ACTION_DOWN, MODIFIER_CTRL | MODIFIER_ALT);
+        sendShortcutKey(key, KEY_ACTION_DOWN, modifiers);
+        sendShortcutKey(key, KEY_ACTION_UP, modifiers);
+        sendShortcutKey(LeftAltKey, KEY_ACTION_UP, MODIFIER_CTRL);
+        sendShortcutKey(LeftControlKey, KEY_ACTION_UP, 0);
+    }
+}
+
 void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 {
     switch (combo) {
@@ -184,6 +242,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 
 void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
 {
+    releaseWindowSwitchAlt();
     short keyCode;
     char modifiers;
     char flags;
@@ -529,6 +588,7 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
 
 void SdlInputHandler::raiseAllKeys()
 {
+    releaseWindowSwitchAlt();
     if (m_KeysDown.isEmpty()) {
         return;
     }
